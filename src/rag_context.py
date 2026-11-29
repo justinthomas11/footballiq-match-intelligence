@@ -1,102 +1,49 @@
 """
-src/rag_context.py — FootballIQ RAG Context Builder
-=====================================================
-Converts a scraper output dict into a clean natural-language context block
-that gets injected into the LLM prompt.
+src/rag_context.py — grounding block for the LLM briefing
+==========================================================
+Turns a predict() result into plain text. The LLM sees only these facts, so the
+briefing cannot drift from the numbers the app shows.
 """
 
-from typing import Optional
+from __future__ import annotations
 
 
-def _form_string(form_list: list) -> str:
-    return " ".join(form_list) if form_list else "No data available"
+def _form(rows: list[dict]) -> str:
+    if not rows:
+        return "no data"
+    return ", ".join(f"{r['result']} {r['score']} v {r['opponent']} ({r['venue']}, {r['date']})" for r in rows)
 
 
-def _goals_str(avg: Optional[float]) -> str:
-    return f"{avg:.2f}" if avg is not None else "N/A"
-
-
-def _h2h_summary(h2h: dict, home_team: str, away_team: str) -> str:
-    hw    = h2h.get("home_wins", 0)
-    aw    = h2h.get("away_wins", 0)
-    draws = h2h.get("draws",     0)
-    total = hw + aw + draws
-
-    if total == 0:
-        return "No head-to-head data available in the dataset."
-
+def build_rag_context(result: dict) -> str:
+    fx, p, xg, gm = result["fixture"], result["probabilities"], result["expected_goals"], result["goal_markets"]
+    home, away = fx["home_team"], fx["away_team"]
+    h2h, form, elo = result["head_to_head"], result["form"], result["elo"]
     lines = [
-        f"Last {total} meeting(s): "
-        f"{home_team} won {hw}, {away_team} won {aw}, {draws} draw(s)."
+        f"FIXTURE: {home} (home, league {fx['home_league']}) vs {away} (away, league {fx['away_league']}), {fx['match_date']}",
+        f"Data includes results up to {result['data_through']}.",
+        "",
+        "MODEL PROBABILITIES (calibrated, leak-free XGBoost):",
+        f"  {home} win {p['home']:.1%} | Draw {p['draw']:.1%} | {away} win {p['away']:.1%}",
+        f"  Expected goals: {home} {xg['home']:.2f}, {away} {xg['away']:.2f}",
+        f"  Over 2.5 goals {gm['over_2_5']:.1%} | Both teams score {gm['btts']:.1%}",
+        "  Most likely scores: " + ", ".join(f"{s['score']} ({s['prob']:.1%})" for s in gm["top_scores"][:3]),
+        "",
+        f"ELO: {home} {elo['home']:.0f}, {away} {elo['away']:.0f} (difference {elo['home'] - elo['away']:+.0f})",
+        "",
+        f"{home} last 5: {_form(form['home_overall'])}",
+        f"{home} last 5 at home: {_form(form['home_at_home'])}",
+        f"{away} last 5: {_form(form['away_overall'])}",
+        f"{away} last 5 away: {_form(form['away_away'])}",
+        "",
+        f"HEAD TO HEAD ({h2h['played']} meetings in data): {home} {h2h['home_team_wins']} wins, "
+        f"{h2h['draws']} draws, {away} {h2h['away_team_wins']} wins.",
+        "  Recent: " + ("; ".join(f"{m['date']} {m['fixture']}" for m in h2h["recent"]) or "none"),
     ]
-    recent = h2h.get("matches", [])[-3:]
-    if recent:
-        lines.append("Recent scorelines: " +
-                     ", ".join(f"{m['date'][:7]}: {m['score']}" for m in recent) + ".")
-    return " ".join(lines)
-
-
-def build_rag_context(
-    context: dict,
-    home_team: str,
-    away_team: str,
-    home_elo: Optional[float] = None,
-    away_elo: Optional[float] = None,
-) -> str:
-    """
-    Build a structured natural-language context block.
-
-    Parameters
-    ----------
-    context   : dict from scraper.scrape_prematch_context()
-    home_team : display name
-    away_team : display name
-    home_elo  : current Elo (optional)
-    away_elo  : current Elo (optional)
-
-    Returns
-    -------
-    str injected into the LLM user prompt.
-    """
-    home_form = _form_string(context.get("home_form", []))
-    away_form = _form_string(context.get("away_form", []))
-    home_venue_form = _form_string(context.get("home_team_home_form", []))
-    away_venue_form = _form_string(context.get("away_team_away_form", []))
-    hga       = _goals_str(context.get("home_goals_avg"))
-    aga       = _goals_str(context.get("away_goals_avg"))
-    hca       = _goals_str(context.get("home_conceded_avg"))
-    aca       = _goals_str(context.get("away_conceded_avg"))
-    h2h_text  = _h2h_summary(context.get("h2h_record", {}), home_team, away_team)
-    source    = context.get("source", "unknown")
-
-    elo_block = ""
-    if home_elo and away_elo:
-        diff = home_elo - away_elo
-        side = "home side" if diff >= 0 else "away side"
-        elo_block = (
-            f"\nElo Ratings: {home_team} = {home_elo:.0f}, "
-            f"{away_team} = {away_elo:.0f} "
-            f"(differential: {diff:+.0f} in favour of the {side})."
-        )
-
-    block = f"""=== PRE-MATCH INTELLIGENCE REPORT ===
-
-HOME TEAM: {home_team}
-  • Last 5 results (overall): {home_form}
-  • Last 5 results (at home): {home_venue_form}
-  • Avg goals scored  (last 5): {hga}
-  • Avg goals conceded (last 5): {hca}
-
-AWAY TEAM: {away_team}
-  • Last 5 results (overall): {away_form}
-  • Last 5 results (away): {away_venue_form}
-  • Avg goals scored  (last 5): {aga}
-  • Avg goals conceded (last 5): {aca}
-
-HEAD-TO-HEAD:
-  {h2h_text}
-{elo_block}
-(Data source: {source})
-======================================"""
-
-    return block.strip()
+    if "market" in result:
+        mk = result["market"]
+        lines += ["", f"BOOKMAKER ODDS (overround {mk['overround']:.1%}):"]
+        lines += [f"  {v['outcome']}: odds {v['odds']:.2f}, market {mk['implied'][v['outcome']]:.1%}, "
+                  f"model {v['model_prob']:.1%}, edge {v['edge']:+.1%}" for v in mk["value"]]
+    if result["warnings"]:
+        lines += ["", "DATA WARNINGS:"] + [f"  - {w}" for w in result["warnings"]]
+    return "\n".join(lines)

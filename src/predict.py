@@ -1,219 +1,184 @@
 """
-src/predict.py — FootballIQ Prediction Pipeline
+src/predict.py — FootballIQ prediction pipeline
 ================================================
-Orchestrates: model load → XGB probs → Elo probs → blend → scrape → RAG → LLM → output.
+    state  = build_state(load_all())          # rebuild team state from (live) data
+    result = predict("Arsenal", "Chelsea", state, odds={"home": 1.9, "draw": 3.6, "away": 4.2})
 
-Usage:
-    from src.predict import run_prediction
-    result = run_prediction("Arsenal", "Chelsea", "2024-04-20")
+The model bundle holds weights only; Elo, form and league context come from the
+match data passed to build_state(), so predictions use current ratings even when
+the model was trained weeks ago.
 """
 
-import math
-import pickle
-import logging
-import warnings
-from datetime import date
-from pathlib import Path
-from typing import Optional
+from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+
+import joblib
 import numpy as np
 import pandas as pd
 
-warnings.filterwarnings("ignore")
-logger = logging.getLogger(__name__)
+from src import features as F
+from src import markets
 
-# ── Paths ─────────────────────────────────────────────────────────────────────
-BASE_DIR   = Path(__file__).resolve().parent.parent   # project root
-MODELS_DIR = BASE_DIR / "models"
-
-FEATURES = [
-    "EloDiff", "AbsEloDiff",
-    "Form3Diff", "AbsForm5Diff",
-    "ShotDiff", "AbsShotDiff",
-    "TargetDiff",
-    "CornerDiff", "CardDiff",
-    "LowScoringBias",
-    "OddHome", "OddDraw", "OddAway",
-]
-
-LABEL_DECODE = {0: "Home Win", 1: "Draw", 2: "Away Win"}
-RF_WEIGHT    = 0.60
-ELO_WEIGHT   = 0.40
-ELO_BASE     = 1500.0
-
-# ── Model cache ───────────────────────────────────────────────────────────────
-_model_cache = _elo_cache = _teams_cache = None
+BASE_DIR = Path(__file__).resolve().parent.parent
+BUNDLE = BASE_DIR / "models" / "footballiq.joblib"
+INACTIVE_DAYS = 365
+MIN_MATCHES = 10
 
 
-def _load_artefacts():
-    global _model_cache, _elo_cache, _teams_cache
-    if _model_cache is not None:
-        return _model_cache, _elo_cache, _teams_cache
-    try:
-        with open(MODELS_DIR / "xgb_model.pkl",  "rb") as f: _model_cache = pickle.load(f)
-        with open(MODELS_DIR / "elo_state.pkl",  "rb") as f: _elo_cache   = pickle.load(f)
-        with open(MODELS_DIR / "team_list.pkl",  "rb") as f: _teams_cache = pickle.load(f)
-    except FileNotFoundError as exc:
-        raise FileNotFoundError(
-            f"Model artefacts missing at {MODELS_DIR}/. Run train.py first."
-        ) from exc
-    return _model_cache, _elo_cache, _teams_cache
+@dataclass
+class State:
+    matches: pd.DataFrame   # prepared matches (pre-match Elo attached)
+    snapshot: pd.DataFrame  # one row per team, see features.team_snapshot
+    leagues: pd.DataFrame   # one row per division, see features.league_snapshot
+    data_end: pd.Timestamp
 
 
-# ── Elo probability ───────────────────────────────────────────────────────────
+@lru_cache(maxsize=2)
+def _load(path: Path, mtime: float) -> dict:
+    return joblib.load(path)
 
-def _elo_probs(home_elo: float, away_elo: float) -> dict:
-    diff     = home_elo - away_elo
-    expected = 1 / (1 + 10 ** (-diff / 400))
-    draw     = 0.28 * math.exp(-abs(diff) / 600)
-    hw       = expected * (1 - draw)
-    aw       = (1 - expected) * (1 - draw)
-    dr       = 1 - hw - aw
-    total    = hw + dr + aw
-    return {
-        "home": round(hw / total, 4),
-        "draw": round(dr / total, 4),
-        "away": round(aw / total, 4),
+
+def load_bundle(path: Path = BUNDLE) -> dict:
+    """Cached, but reloaded automatically after a retrain rewrites the file."""
+    if not path.exists():
+        raise FileNotFoundError(f"{path} missing. Run `python train.py` first.")
+    return _load(path, path.stat().st_mtime)
+
+
+def build_state(raw: pd.DataFrame) -> State:
+    df = F.prepare(raw)
+    return State(matches=df, snapshot=F.team_snapshot(df), leagues=F.league_snapshot(df),
+                 data_end=df.MatchDate.max())
+
+
+def active_teams(state: State, days: int = INACTIVE_DAYS) -> pd.DataFrame:
+    """Teams that played within `days` of the latest match, with their league."""
+    s = state.snapshot
+    return s[s.LastMatch >= state.data_end - pd.Timedelta(days=days)]
+
+
+def recent_results(state: State, team: str, n: int = 5, venue: str | None = None) -> list[dict]:
+    """Latest results for `team`, oldest first. venue: None, 'home' or 'away'."""
+    m = state.matches
+    mask = {"home": m.HomeTeam == team, "away": m.AwayTeam == team}.get(
+        venue, (m.HomeTeam == team) | (m.AwayTeam == team))
+    out = []
+    for r in m[mask].tail(n).itertuples():
+        home = r.HomeTeam == team
+        gf, ga = (r.FTHome, r.FTAway) if home else (r.FTAway, r.FTHome)
+        out.append({"date": str(r.MatchDate.date()), "opponent": r.AwayTeam if home else r.HomeTeam,
+                    "venue": "H" if home else "A", "score": f"{int(gf)}-{int(ga)}",
+                    "result": "W" if gf > ga else ("D" if gf == ga else "L")})
+    return out
+
+
+def head_to_head(state: State, home: str, away: str, n: int = 6) -> dict:
+    m = state.matches
+    games = m[((m.HomeTeam == home) & (m.AwayTeam == away)) | ((m.HomeTeam == away) & (m.AwayTeam == home))]
+    sign = np.where(games.HomeTeam == home, 1, -1) * (games.FTHome - games.FTAway)
+    return {"played": int(len(games)), "home_team_wins": int((sign > 0).sum()),
+            "draws": int((sign == 0).sum()), "away_team_wins": int((sign < 0).sum()),
+            "recent": [{"date": str(r.MatchDate.date()),
+                        "fixture": f"{r.HomeTeam} {int(r.FTHome)}-{int(r.FTAway)} {r.AwayTeam}"}
+                       for r in games.tail(n).itertuples()]}
+
+
+def elo_history(state: State, team: str) -> pd.Series:
+    """Rating carried into each match, indexed by date."""
+    m = state.matches
+    h = m.loc[m.HomeTeam == team, ["MatchDate", "HomeRating"]].set_axis(["date", "elo"], axis=1)
+    a = m.loc[m.AwayTeam == team, ["MatchDate", "AwayRating"]].set_axis(["date", "elo"], axis=1)
+    return pd.concat([h, a]).sort_values("date").set_index("date").elo
+
+
+def _warnings(state: State, home: str, away: str, match_date: pd.Timestamp) -> list[str]:
+    s, out = state.snapshot, []
+    if s.at[home, "Division"] != s.at[away, "Division"]:
+        out.append(f"{home} ({s.at[home, 'Division']}) and {away} ({s.at[away, 'Division']}) play in "
+                   "different leagues. Elo is earned within each league, so ratings across "
+                   "leagues are not on a shared scale.")
+    for t in (home, away):
+        if s.at[t, "Matches"] < MIN_MATCHES:
+            out.append(f"{t} has only {int(s.at[t, 'Matches'])} matches in the data; its rating is unreliable.")
+        idle = (match_date - s.at[t, "LastMatch"]).days
+        if idle > 120:
+            out.append(f"{t} last played {idle} days before this fixture; its form and rating may be stale.")
+    return out
+
+
+def confidence_label(p_top: float) -> str:
+    return "High" if p_top > 0.55 else ("Medium" if p_top > 0.42 else "Low")
+
+
+def forecast(home_team: str, away_team: str, state: State, bundle: dict | None = None,
+             match_date: str | date | None = None) -> tuple[dict, float, float, np.ndarray, pd.DataFrame]:
+    """The model part only: (1X2 probabilities, home xG, away xG, scoreline matrix, features)."""
+    bundle = bundle or load_bundle()
+    for t in (home_team, away_team):
+        if t not in state.snapshot.index:
+            raise KeyError(f"Unknown team: {t!r}")
+    if home_team == away_team:
+        raise ValueError("Home and away team must differ.")
+    X = F.fixture_features(state.snapshot, state.leagues, home_team, away_team,
+                           pd.Timestamp(match_date or date.today()))
+    z = np.log(np.clip(bundle["outcome"].predict_proba(X)[0], 1e-15, 1)) / bundle["temperature"]
+    p = np.exp(z - z.max())
+    probs = dict(zip(F.OUTCOMES, map(float, p / p.sum())))
+    lam_h = float(bundle["goals_home"].predict(X)[0])
+    lam_a = float(bundle["goals_away"].predict(X)[0])
+    return probs, lam_h, lam_a, markets.score_matrix(lam_h, lam_a), X
+
+
+def predict(home_team: str, away_team: str, state: State, bundle: dict | None = None,
+            match_date: str | date | None = None, odds: dict | None = None) -> dict:
+    """Everything the app/API shows for one fixture. odds: decimal {'home','draw','away'} (optional)."""
+    bundle = bundle or load_bundle()
+    when = pd.Timestamp(match_date or date.today())
+    probs, lam_h, lam_a, score, X = forecast(home_team, away_team, state, bundle, when)
+
+    top = max(probs, key=probs.get)
+    snap = state.snapshot
+    out = {
+        "fixture": {"home_team": home_team, "away_team": away_team, "match_date": str(when.date()),
+                    "home_league": snap.at[home_team, "Division"], "away_league": snap.at[away_team, "Division"]},
+        "probabilities": probs,
+        "fair_odds": {k: round(1 / v, 2) for k, v in probs.items()},
+        "predicted_outcome": {"home": "Home Win", "draw": "Draw", "away": "Away Win"}[top],
+        "confidence": confidence_label(probs[top]),
+        "expected_goals": {"home": lam_h, "away": lam_a},
+        "goal_markets": markets.goal_markets(score),
+        "score_matrix": score[:6, :6].round(4).tolist(),
+        "elo": {"home": float(snap.at[home_team, "Rating"]), "away": float(snap.at[away_team, "Rating"])},
+        "form": {
+            "home_overall": recent_results(state, home_team),
+            "home_at_home": recent_results(state, home_team, venue="home"),
+            "away_overall": recent_results(state, away_team),
+            "away_away": recent_results(state, away_team, venue="away"),
+        },
+        "head_to_head": head_to_head(state, home_team, away_team),
+        "features": {k: (None if pd.isna(v) else float(v)) for k, v in X.iloc[0].items()},
+        "warnings": _warnings(state, home_team, away_team, when),
+        "data_through": str(state.data_end.date()),
+        "model_trained_through": bundle.get("data_end"),
     }
+    if odds and all(float(odds.get(k) or 0) > 1 for k in F.OUTCOMES):
+        o = {k: float(odds[k]) for k in F.OUTCOMES}
+        implied, overround = markets.implied_probs(o)
+        out["market"] = {"odds": o, "implied": implied, "overround": overround,
+                         "value": markets.value_bets(probs, o)}
+    return out
 
 
-# ── Feature builder ───────────────────────────────────────────────────────────
-
-def _build_row(
-    home_elo, away_elo,
-    home_form=1.5, away_form=1.5,
-    home_shots=12.0, away_shots=10.0,
-    home_target=5.0, away_target=4.0,
-    home_corners=5.5, away_corners=4.5,
-    home_cards=1.5, away_cards=1.5,
-    odd_home=2.2, odd_draw=3.4, odd_away=3.2,
-) -> pd.DataFrame:
-    ed  = home_elo - away_elo
-    f3d = home_form - away_form
-    sd  = home_shots - away_shots
-    row = {
-        "EloDiff":       ed,       "AbsEloDiff":   abs(ed),
-        "Form3Diff":     f3d,      "AbsForm5Diff": abs(f3d),
-        "ShotDiff":      sd,       "AbsShotDiff":  abs(sd),
-        "TargetDiff":    home_target - away_target,
-        "CornerDiff":    home_corners - away_corners,
-        "CardDiff":      home_cards - away_cards,
-        "LowScoringBias": (odd_home + odd_away) / max(odd_draw, 0.01),
-        "OddHome": odd_home, "OddDraw": odd_draw, "OddAway": odd_away,
-    }
-    return pd.DataFrame([row])[FEATURES]
-
-
-def _form_pts(form_list: list) -> float:
-    if not form_list:
-        return 1.5
-    return sum(3 if r == "W" else (1 if r == "D" else 0) for r in form_list) / len(form_list)
-
-
-# ── Fuzzy team name match ─────────────────────────────────────────────────────
-
-def _fuzzy_match(query: str, candidates: list, threshold: float = 0.55) -> Optional[str]:
-    q = query.lower()
-    best, best_score = None, 0.0
-    for c in candidates:
-        cl  = c.lower()
-        qbi = set(q[i:i+2] for i in range(len(q)-1))
-        cbi = set(cl[i:i+2] for i in range(len(cl)-1))
-        if not qbi or not cbi:
-            continue
-        score = len(qbi & cbi) / len(qbi | cbi)
-        if score > best_score:
-            best_score, best = score, c
-    return best if best_score >= threshold else None
-
-
-# ── Pipeline ──────────────────────────────────────────────────────────────────
-
-def run_prediction(
-    home_team: str,
-    away_team: str,
-    match_date: Optional[str] = None,
-    rf_weight: float = RF_WEIGHT,
-    elo_weight: float = ELO_WEIGHT,
-    use_llm: bool = True,
-    use_live_data: bool = False,
-) -> dict:
-    """
-    Full FootballIQ prediction pipeline.
-
-    Returns a unified dict with: fixture, elo_ratings, rf_probabilities,
-    elo_probabilities, blended_probabilities, scraped_context,
-    rag_context, llm_report.
-    """
-    from src.scraper     import scrape_prematch_context
-    from src.rag_context import build_rag_context
-    from src.llm_analyst import analyse
-
-    match_date             = match_date or str(date.today())
-    model, elo_state, _   = _load_artefacts()
-
-    # Step 1 — Elo lookup with fuzzy fallback
-    def _lookup_elo(team):
-        if team in elo_state:
-            return elo_state[team]
-        m = _fuzzy_match(team, list(elo_state.keys()))
-        if m:
-            logger.info(f"Fuzzy match: '{team}' → '{m}' (Elo={elo_state[m]:.0f})")
-            return elo_state[m]
-        return ELO_BASE
-
-    home_elo = _lookup_elo(home_team)
-    away_elo = _lookup_elo(away_team)
-
-    # Step 2 — Scrape context
-    logger.info(f"Scraping context for {home_team} vs {away_team} …")
-    context = scrape_prematch_context(home_team, away_team, use_live_data=use_live_data)
-
-    # Step 3 — Build feature row
-    # The user specifically requested that win probabilities take home and away form into account
-    home_venue_form = context.get("home_team_home_form", [])
-    if not home_venue_form: home_venue_form = context.get("home_form", [])
-    
-    away_venue_form = context.get("away_team_away_form", [])
-    if not away_venue_form: away_venue_form = context.get("away_form", [])
-
-    feat_row = _build_row(
-        home_elo=home_elo, away_elo=away_elo,
-        home_form=_form_pts(home_venue_form),
-        away_form=_form_pts(away_venue_form),
-    )
-
-    # Step 4 — XGB probabilities
-    rf_raw  = model.predict_proba(feat_row)[0]
-    rf_probs = {"home": float(rf_raw[0]), "draw": float(rf_raw[1]), "away": float(rf_raw[2])}
-
-    # Step 5 — Elo probabilities
-    elo_probs = _elo_probs(home_elo, away_elo)
-
-    # Step 6 — Blend
-    w = rf_weight + elo_weight
-    blended = {
-        k: round((rf_probs[k] * rf_weight + elo_probs[k] * elo_weight) / w, 4)
-        for k in ("home", "draw", "away")
-    }
-
-    # Step 7 — RAG context
-    rag_block = build_rag_context(context, home_team, away_team, home_elo, away_elo)
-
-    # Step 8 — LLM
-    llm_report = {}
+def run_prediction(home_team: str, away_team: str, state: State, use_llm: bool = False, **kw) -> dict:
+    """predict() plus the optional Claude briefing."""
+    result = predict(home_team, away_team, state, **kw)
     if use_llm:
-        logger.info("Calling Claude for analysis …")
-        llm_report = analyse(rag_block, blended)
-
-    return {
-        "fixture":               {"home_team": home_team, "away_team": away_team, "match_date": match_date},
-        "elo_ratings":           {"home": round(home_elo, 1), "away": round(away_elo, 1)},
-        "rf_probabilities":      rf_probs,
-        "elo_probabilities":     elo_probs,
-        "blended_probabilities": blended,
-        "blend_weights":         {"rf": rf_weight, "elo": elo_weight},
-        "scraped_context":       context,
-        "rag_context":           rag_block,
-        "llm_report":            llm_report,
-    }
+        from src.llm_analyst import analyse
+        from src.rag_context import build_rag_context
+        result["rag_context"] = build_rag_context(result)
+        result["llm_report"] = analyse(result["rag_context"])
+    return result

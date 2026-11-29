@@ -1,148 +1,91 @@
 """
-src/llm_analyst.py — FootballIQ LLM Reasoning Engine
-======================================================
-Sends RAG context + blended probabilities to Claude claude-sonnet-4-20250514
-and returns a structured JSON match briefing.
+src/llm_analyst.py — Claude pre-match briefing
+===============================================
+Sends the grounding block from src/rag_context.py to Claude and gets back a
+schema-validated briefing (structured outputs). The probabilities are the model's;
+Claude explains them and never changes them.
 
-Output JSON schema:
-{
-  "predicted_outcome":  "Home Win | Draw | Away Win",
-  "confidence":         "High | Medium | Low",
-  "key_factors":        ["factor1", "factor2", "factor3"],
-  "risk_flags":         ["risk1"],
-  "reasoning_summary":  "2-3 sentence plain English explanation.",
-  "elo_probability":    {"home": 0.xx, "draw": 0.xx, "away": 0.xx}
-}
+Model is configurable with FOOTBALLIQ_LLM_MODEL (default claude-opus-5-5).
+Never raises: on any failure it returns {"error": "..."} so the app still renders.
 """
 
-import json
+from __future__ import annotations
+
 import logging
 import os
-from typing import Optional
 
 from dotenv import load_dotenv
+from pydantic import BaseModel, Field
 
 load_dotenv()
 logger = logging.getLogger(__name__)
+
+MODEL = os.getenv("FOOTBALLIQ_LLM_MODEL", "claude-opus-5-5")
+
+SYSTEM_PROMPT = """You are a football analyst writing a short pre-match briefing for a
+betting-literate reader. You are given the only facts you may use: model probabilities,
+expected goals, Elo ratings, recent results, head-to-head and (sometimes) bookmaker odds.
+
+Explain what drives the model's numbers and where it could be wrong. Do not invent
+injuries, line-ups, transfers, managers or any fact not in the context. Do not restate
+probabilities as different numbers. If the context carries data warnings, mention them.
+If bookmaker odds are present, say whether the model sees value and remind the reader
+that the model loses to the market on average (it does in backtests)."""
+
+
+class Briefing(BaseModel):
+    headline: str = Field(description="One-line take on the match, under 15 words")
+    summary: str = Field(description="2-3 sentences explaining the model's view")
+    key_factors: list[str] = Field(description="2-4 data-backed reasons, each one sentence")
+    risk_flags: list[str] = Field(description="1-3 ways the prediction could be wrong")
+    market_angle: str = Field(description="One sentence on goals/BTTS/value markets from the given numbers")
+
 
 _client = None
 
 
 def _get_client():
     global _client
-    if _client is not None:
-        return _client
+    if _client is None:
+        import anthropic
+        _client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY (or an `ant auth login` profile)
+    return _client
+
+
+def analyse(rag_context: str, model: str = MODEL) -> dict:
     try:
         import anthropic
-        api_key = os.getenv("ANTHROPIC_API_KEY")
-        if not api_key:
-            raise EnvironmentError(
-                "ANTHROPIC_API_KEY not found. Add it to your .env file."
-            )
-        _client = anthropic.Anthropic(api_key=api_key)
-        return _client
     except ImportError:
-        raise ImportError("Run: pip install anthropic")
-
-
-SYSTEM_PROMPT = """You are a professional football analyst with 20+ years of experience
-covering European football. You are precise, data-driven, and honest about uncertainty.
-
-Given pre-match statistical context and ML-based probability estimates, produce a
-structured pre-match briefing as a valid JSON object — nothing else.
-
-The JSON must have EXACTLY these keys:
-{
-  "predicted_outcome":  "Home Win" | "Draw" | "Away Win",
-  "confidence":         "High" | "Medium" | "Low",
-  "key_factors":        [2-4 strings — the main deciding factors],
-  "risk_flags":         [1-3 strings — upset risks or uncertainties],
-  "reasoning_summary":  "2-3 sentence plain-English verdict.",
-  "elo_probability":    {"home": <float>, "draw": <float>, "away": <float>}
-}
-
-Rules:
-- Output ONLY the JSON object. No markdown fences, no extra text.
-- Confidence: "High" if top outcome > 55%, "Medium" if 40-55%, "Low" if < 40%.
-- Do not hallucinate player names. If data says unavailable, flag it in risk_flags.
-"""
-
-USER_PROMPT_TEMPLATE = """{rag_context}
-
---- MACHINE LEARNING PROBABILITIES ---
-Blended model probabilities (60% XGB / 40% Elo):
-  Home Win : {p_home:.1%}
-  Draw     : {p_draw:.1%}
-  Away Win : {p_away:.1%}
-Top model prediction: {top_outcome}
-
-Produce your structured JSON briefing now."""
-
-
-def analyse(
-    rag_context: str,
-    blended_probs: dict,
-    model_name: str = "claude-sonnet-4-20250514",
-    max_tokens: int = 800,
-) -> dict:
-    """
-    Call Claude and return a parsed JSON briefing dict.
-    Falls back to a structured error dict — never raises.
-    """
-    p_home  = blended_probs.get("home", 0.0)
-    p_draw  = blended_probs.get("draw", 0.0)
-    p_away  = blended_probs.get("away", 0.0)
-    top_map = {p_home: "Home Win", p_draw: "Draw", p_away: "Away Win"}
-    top     = top_map[max(p_home, p_draw, p_away)]
-
-    user_prompt = USER_PROMPT_TEMPLATE.format(
-        rag_context=rag_context,
-        p_home=p_home, p_draw=p_draw, p_away=p_away,
-        top_outcome=top,
-    )
-
+        return {"error": "anthropic package not installed (pip install anthropic)"}
     try:
-        client   = _get_client()
-        response = client.messages.create(
-            model=model_name,
-            max_tokens=max_tokens,
+        response = _get_client().beta.messages.parse(
+            model=model,
+            max_tokens=4000,
             system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_prompt}],
+            messages=[{"role": "user", "content": rag_context}],
+            output_format=Briefing,
+            output_config={"effort": "low"},  # short, fully grounded task
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",  # on a policy decline, retry on a fallback model in the same call
         )
-        raw = response.content[0].text.strip()
-
-        # Strip accidental markdown fences
-        if raw.startswith("```"):
-            raw = raw.split("```")[1]
-            if raw.startswith("json"):
-                raw = raw[4:]
-
-        result = json.loads(raw)
-        if "elo_probability" not in result:
-            result["elo_probability"] = blended_probs
-        return result
-
-    except json.JSONDecodeError:
-        logger.warning("LLM returned non-JSON; wrapping as raw text.")
-        return _fallback(blended_probs, top, raw)
-    except Exception as exc:
-        logger.error(f"LLM call failed: {exc}")
-        return _fallback(blended_probs, top,
-                         f"LLM analysis unavailable: {str(exc)[:200]}")
+        if response.stop_reason == "refusal":
+            return {"error": "The model declined to write this briefing."}
+        if response.parsed_output is None:
+            return {"error": f"No briefing returned (stop reason: {response.stop_reason})."}
+        return {**response.parsed_output.model_dump(), "model": response.model}
+    except anthropic.AuthenticationError:
+        return {"error": "No valid ANTHROPIC_API_KEY. Add it to .env to enable AI briefings."}
+    except anthropic.RateLimitError:
+        return {"error": "Claude rate limit reached; try again in a minute."}
+    except anthropic.APIConnectionError:
+        return {"error": "Could not reach the Claude API."}
+    except anthropic.APIStatusError as exc:
+        logger.warning(f"Claude API error {exc.status_code}: {exc.message}")
+        return {"error": f"Claude API error {exc.status_code}."}
+    except Exception as exc:  # the app must render even if the briefing fails
+        logger.warning(f"briefing failed: {exc}")
+        return {"error": f"Briefing unavailable: {str(exc)[:200]}"}
 
 
-def _fallback(blended_probs: dict, top_outcome: str, raw_text: str) -> dict:
-    top_p = max(blended_probs.get("home", 0),
-                blended_probs.get("draw", 0),
-                blended_probs.get("away", 0))
-    conf = "High" if top_p > 0.55 else ("Medium" if top_p > 0.40 else "Low")
-    return {
-        "predicted_outcome": top_outcome,
-        "confidence":        conf,
-        "key_factors":       ["Based on blended XGB + Elo model probabilities"],
-        "risk_flags":        ["LLM analysis unavailable — model-only prediction shown"],
-        "reasoning_summary": raw_text[:500] if raw_text else
-                             "Analysis unavailable. Model-based probabilities are shown.",
-        "elo_probability":   blended_probs,
-        "_llm_error":        True,
-    }
+def available() -> bool:
+    return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
