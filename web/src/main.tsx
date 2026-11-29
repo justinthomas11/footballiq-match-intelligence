@@ -14,14 +14,14 @@ import { Data, Record, Table } from "./pages/Other";
 import Picks from "./pages/Picks";
 
 const PAGES = [
-  ["picks", "Picks"], ["match", "Match analysis"], ["table", "Power rankings"],
+  ["match", "Match analysis"], ["picks", "Picks"], ["table", "Power rankings"],
   ["record", "Track record"], ["data", "Data"],
 ] as const;
 type Page = (typeof PAGES)[number][0];
 
 const fromHash = (): Page => {
   const h = location.hash.replace("#/", "") as Page;
-  return PAGES.some(([k]) => k === h) ? h : "picks";
+  return PAGES.some(([k]) => k === h) ? h : "match";
 };
 
 function App() {

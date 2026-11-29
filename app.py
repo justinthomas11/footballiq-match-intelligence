@@ -476,11 +476,11 @@ def main():
     state, info = get_state()
     if info["online"] is False:
         st.warning(f"Could not reach football-data.co.uk; showing results through {state.data_end.date()}.")
-    tabs = st.tabs(["Best bets", "Match predictor", "Power rankings", "Model performance", "Data health"])
+    tabs = st.tabs(["Match predictor", "Best bets", "Power rankings", "Model performance", "Data health"])
     with tabs[0]:
-        bets_tab(state)
-    with tabs[1]:
         predictor_tab(state)
+    with tabs[1]:
+        bets_tab(state)
     with tabs[2]:
         rankings_tab(state)
     with tabs[3]:
