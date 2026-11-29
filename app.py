@@ -14,7 +14,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src import bets, data_update, leagues, llm_analyst
+from src import bets, data_update, leagues, llm_analyst, schedule
 from src.leagues import TOP4
 from src.predict import active_teams, build_state, elo_history, load_bundle, run_prediction
 
@@ -170,6 +170,28 @@ def get_fixtures(day: str):
         return pd.DataFrame(), str(exc)
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def get_schedule(day: str) -> pd.DataFrame:
+    """Season schedule for the top-4 leagues plus next-round fixtures for every league."""
+    sched = schedule.fetch(date.fromisoformat(day))
+    fx, _ = get_fixtures(day)
+    if not fx.empty:
+        sched = pd.concat([sched, fx[["Division", "MatchDate", "HomeTeam", "AwayTeam"]]], ignore_index=True)
+    return sched
+
+
+def match_date_picker(home: str, away: str) -> date:
+    """Fills in the date of the next scheduled meeting; any other date is one click away."""
+    other = "Another date"
+    dates = schedule.meetings(get_schedule(str(date.today())), home, away)
+    if not dates:
+        d = st.date_input("Match date", date.today())
+        st.caption(f"No scheduled league match {home} v {away} found, so pick the date.")
+        return d
+    choice = st.selectbox("Match date", [*dates, other], key=f"md_{home}_{away}",
+                          format_func=lambda d: d if d == other else d.strftime("%a %d %b %Y"))
+    return st.date_input("Pick a date", date.today()) if choice == other else choice
+
 def pick_record_html(rec: dict) -> str:
     bp, ap = rec["best_price"], rec["average_price"]
     return (f"<b>{rec['bets']:,}</b> picks · hit rate <b>{rec['hit_rate']:.1%}</b> · ROI at best price "
@@ -242,7 +264,7 @@ def predictor_tab(state):
     with c2:
         away = team_picker(teams, "Away", st.session_state.get("h_lg", "E0"), "Chelsea", "a")
     with c3:
-        match_date = st.date_input("Match date", date.today())
+        match_date = match_date_picker(home, away)
     with st.expander("Bookmaker odds (optional): unlocks value analysis"):
         o1, o2, o3 = st.columns(3)
         odds = {"home": o1.number_input(f"{home} win", 0.0, 100.0, 0.0, 0.01),

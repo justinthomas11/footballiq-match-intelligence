@@ -87,6 +87,7 @@ app does not recommend bets on model edges. None of this is betting advice.
 |---|---|
 | Results, Elo, form, league context | The API and the Streamlit app pull new results from football-data.co.uk every two hours and rebuild ratings in memory |
 | Fixtures and odds for picks | Refetched hourly from football-data.co.uk/fixtures.csv |
+| Match dates in the predictor | Season schedules for the four priority leagues from fixturedownload.com, refetched every 6 hours, fill in the date of the next meeting |
 | Model retrain, backtest and data audit | `python -m src.pipeline` retrains only when new results exist. `.github/workflows/refresh.yml` runs it every 6 hours and commits the refreshed data and model |
 
 The model file holds weights only; team state is rebuilt from results, and a running

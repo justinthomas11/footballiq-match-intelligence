@@ -202,3 +202,18 @@ def test_audit_flags_missing_months_in_a_european_league():
     assert len(gaps) == 1 and gaps[0]["division"] == "EC" and gaps[0]["gap_days"] > 120
     ok = pd.DataFrame({"Division": "E0", "MatchDate": pd.date_range("2024-08-01", "2025-05-20", freq="7D")})
     assert coverage_gaps(ok) == []
+
+
+def test_schedule_maps_names_and_lists_upcoming_meetings():
+    from datetime import date
+    from src import schedule
+    rows = [{"DateUtc": "2026-12-02 19:30:00Z", "HomeTeam": "Brentford", "AwayTeam": "Arsenal", "HomeTeamScore": None},
+            {"DateUtc": "2027-02-10 20:00:00Z", "HomeTeam": "Brentford", "AwayTeam": "Arsenal", "HomeTeamScore": None},
+            {"DateUtc": "2026-09-01 14:00:00Z", "HomeTeam": "Brentford", "AwayTeam": "Arsenal", "HomeTeamScore": 1},
+            {"DateUtc": "2026-12-05 15:00:00Z", "HomeTeam": "Spurs", "AwayTeam": "Man Utd", "HomeTeamScore": None}]
+    s = schedule.parse(rows, "E0")
+    assert len(s) == 3  # played match dropped
+    assert schedule.meetings(s, "Brentford", "Arsenal", date(2026, 11, 30)) == [date(2026, 12, 2), date(2027, 2, 10)]
+    assert schedule.meetings(s, "Arsenal", "Brentford", date(2026, 11, 30)) == []
+    assert schedule.meetings(s, "Tottenham", "Man United", date(2026, 11, 30)) == [date(2026, 12, 5)]
+    assert schedule.season_year(date(2027, 3, 1)) == 2026 and schedule.season_year(date(2026, 8, 1)) == 2026
