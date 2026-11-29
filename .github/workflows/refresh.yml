@@ -1,0 +1,46 @@
+name: Refresh data and retrain
+
+# Pulls new results every 6 hours; retrains, re-audits and commits only when a new
+# round of games has been played. Streamlit Cloud redeploys on the new commit.
+on:
+  schedule:
+    - cron: "15 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Retrain even without new results"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Update, retrain if needed, audit
+        run: python -m src.pipeline ${{ inputs.force && '--force' || '' }}
+      - name: Test
+        run: python -m pytest tests -q
+      - name: Commit refreshed data and model
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- Data/Matches_update.csv models/footballiq.joblib; then
+            echo "no new results"; exit 0
+          fi
+          git add Data/Matches_update.csv models reports
+          git commit -m "Refresh results and model ($(date -u +%Y-%m-%d))"
+          git push
