@@ -1,0 +1,808 @@
+{
+  "trained_at": "2026-11-29T17:23:40+00:00",
+  "data_range": [
+    "2000-07-28",
+    "2026-11-27"
+  ],
+  "split": {
+    "train": {
+      "from": "2000-07-28",
+      "to": "2022-07-01",
+      "n": 197116
+    },
+    "valid": {
+      "from": "2022-07-01",
+      "to": "2023-07-01",
+      "n": 12385
+    },
+    "test": {
+      "from": "2023-07-01",
+      "to": "2026-11-27",
+      "n": 41610,
+      "n_with_odds": 41515
+    }
+  },
+  "trees": {
+    "outcome": 257,
+    "goals_home": 1096,
+    "goals_away": 918
+  },
+  "temperature": 0.9760811788865662,
+  "test_1x2": {
+    "FootballIQ outcome model": {
+      "log_loss": 1.0185619592666626,
+      "brier": 0.6103898473902863,
+      "rps": 0.20941063520409178,
+      "accuracy": 0.49158135613633624,
+      "n": 41515
+    },
+    "FootballIQ Poisson goals model": {
+      "log_loss": 1.0192383339912066,
+      "brier": 0.6107706706576724,
+      "rps": 0.2094480434010171,
+      "accuracy": 0.4912682163073588,
+      "n": 41515
+    },
+    "Elo-only logistic": {
+      "log_loss": 1.0226544384444605,
+      "brier": 0.6130654948353705,
+      "rps": 0.21059573295937237,
+      "accuracy": 0.4877755028303023,
+      "n": 41515
+    },
+    "Base rates": {
+      "log_loss": 1.07415451183146,
+      "brier": 0.6498157720460468,
+      "rps": 0.22834686658784922,
+      "accuracy": 0.4378417439479706,
+      "n": 41515
+    },
+    "Bookmaker (margin removed)": {
+      "log_loss": 1.002891280710223,
+      "brier": 0.5997550998043815,
+      "rps": 0.2044480357237995,
+      "accuracy": 0.5035529326749367,
+      "n": 41515
+    }
+  },
+  "test_goals": {
+    "home_goals_mae": 0.9601897624128571,
+    "away_goals_mae": 0.8520458016729905,
+    "over_2_5_brier": 0.24346922605636323,
+    "over_2_5_base_rate_brier": 0.24959246666309726
+  },
+  "test_1x2_top4": {
+    "FootballIQ outcome model": {
+      "log_loss": 0.9804590940475464,
+      "brier": 0.5839085175588369,
+      "rps": 0.1983703329378172,
+      "accuracy": 0.5296080066722268,
+      "n": 4796
+    },
+    "Elo-only logistic": {
+      "log_loss": 0.985287885667645,
+      "brier": 0.5874915641042824,
+      "rps": 0.19974708020409482,
+      "accuracy": 0.5229357798165137,
+      "n": 4796
+    },
+    "Base rates": {
+      "log_loss": 1.075268591520447,
+      "brier": 0.6507132279704375,
+      "rps": 0.23045760775077065,
+      "accuracy": 0.4341117597998332,
+      "n": 4796
+    },
+    "Bookmaker (margin removed)": {
+      "log_loss": 0.9647349907295514,
+      "brier": 0.5735298276594467,
+      "rps": 0.1935640398346182,
+      "accuracy": 0.5419099249374478,
+      "n": 4796
+    }
+  },
+  "picks_backtest_top4": {
+    "all_top4": {
+      "rule": "Market at least 60% and FootballIQ at least 55%",
+      "bets": 1145,
+      "hit_rate": 0.7327510917030567,
+      "best_price": {
+        "roi": 0.024864628820960705,
+        "profit_units": 28.470000000000006,
+        "roi_95ci": [
+          -0.013139301310043669,
+          0.060060262008733586
+        ]
+      },
+      "average_price": {
+        "roi": -0.003117903930131008,
+        "profit_units": -3.570000000000004,
+        "roi_95ci": [
+          -0.03824017467248909,
+          0.03177882096069866
+        ]
+      }
+    },
+    "by_league": {
+      "E0": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 337,
+        "hit_rate": 0.712166172106825,
+        "best_price": {
+          "roi": -0.013857566765578632,
+          "profit_units": -4.669999999999999,
+          "roi_95ci": [
+            -0.08178115727002966,
+            0.05508456973293761
+          ]
+        },
+        "average_price": {
+          "roi": -0.03724035608308605,
+          "profit_units": -12.549999999999999,
+          "roi_95ci": [
+            -0.10322700296735905,
+            0.02909347181008894
+          ]
+        }
+      },
+      "I1": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 314,
+        "hit_rate": 0.7261146496815286,
+        "best_price": {
+          "roi": 0.0417515923566879,
+          "profit_units": 13.11,
+          "roi_95ci": [
+            -0.031220541401273873,
+            0.11464649681528646
+          ]
+        },
+        "average_price": {
+          "roi": 0.0071974522292993625,
+          "profit_units": 2.26,
+          "roi_95ci": [
+            -0.06410907643312103,
+            0.07424124203821654
+          ]
+        }
+      },
+      "SP1": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 277,
+        "hit_rate": 0.7833935018050542,
+        "best_price": {
+          "roi": 0.07404332129963898,
+          "profit_units": 20.509999999999998,
+          "roi_95ci": [
+            0.00184025270758123,
+            0.13647021660649816
+          ]
+        },
+        "average_price": {
+          "roi": 0.04736462093862816,
+          "profit_units": 13.12,
+          "roi_95ci": [
+            -0.021058664259927796,
+            0.11339530685920578
+          ]
+        }
+      },
+      "F1": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 217,
+        "hit_rate": 0.7096774193548387,
+        "best_price": {
+          "roi": -0.0022119815668202743,
+          "profit_units": -0.47999999999999954,
+          "roi_95ci": [
+            -0.08762211981566818,
+            0.08361981566820262
+          ]
+        },
+        "average_price": {
+          "roi": -0.029493087557603694,
+          "profit_units": -6.400000000000001,
+          "roi_95ci": [
+            -0.11323271889400921,
+            0.052176267281105915
+          ]
+        }
+      }
+    },
+    "by_season": {
+      "2023/24": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 342,
+        "hit_rate": 0.7339181286549707,
+        "best_price": {
+          "roi": 0.039327485380116954,
+          "profit_units": 13.45,
+          "roi_95ci": [
+            -0.031674707602339196,
+            0.10709356725146191
+          ]
+        },
+        "average_price": {
+          "roi": 0.010263157894736839,
+          "profit_units": 3.509999999999999,
+          "roi_95ci": [
+            -0.05354385964912282,
+            0.07345687134502922
+          ]
+        }
+      },
+      "2024/25": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 371,
+        "hit_rate": 0.7250673854447439,
+        "best_price": {
+          "roi": 0.009218328840970359,
+          "profit_units": 3.420000000000003,
+          "roi_95ci": [
+            -0.057924528301886775,
+            0.0731340970350404
+          ]
+        },
+        "average_price": {
+          "roi": -0.016010781671159026,
+          "profit_units": -5.939999999999999,
+          "roi_95ci": [
+            -0.0794353099730458,
+            0.04209905660377346
+          ]
+        }
+      },
+      "2025/26": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 329,
+        "hit_rate": 0.7142857142857143,
+        "best_price": {
+          "roi": 0.0009726443768996969,
+          "profit_units": 0.3200000000000003,
+          "roi_95ci": [
+            -0.06954711246200608,
+            0.07222112462006076
+          ]
+        },
+        "average_price": {
+          "roi": -0.029604863221884492,
+          "profit_units": -9.739999999999998,
+          "roi_95ci": [
+            -0.09979255319148939,
+            0.03544452887537992
+          ]
+        }
+      },
+      "2026/27": {
+        "rule": "Market at least 60% and FootballIQ at least 55%",
+        "bets": 103,
+        "hit_rate": 0.8155339805825242,
+        "best_price": {
+          "roi": 0.10951456310679612,
+          "profit_units": 11.280000000000001,
+          "roi_95ci": [
+            -0.0004029126213592123,
+            0.20166504854368925
+          ]
+        },
+        "average_price": {
+          "roi": 0.08349514563106794,
+          "profit_units": 8.599999999999998,
+          "roi_95ci": [
+            -0.024128640776699038,
+            0.18019902912621352
+          ]
+        }
+      }
+    }
+  },
+  "value_backtest": [
+    {
+      "threshold": 0.0,
+      "bets": 36651,
+      "profit_units": -3987.0200000000004,
+      "roi": -0.10878338926632289,
+      "hit_rate": 0.3053941229434395
+    },
+    {
+      "threshold": 0.05,
+      "bets": 23821,
+      "profit_units": -2960.9300000000003,
+      "roi": -0.12429914781075523,
+      "hit_rate": 0.2863859619663322
+    },
+    {
+      "threshold": 0.1,
+      "bets": 15639,
+      "profit_units": -2186.1,
+      "roi": -0.139785152503357,
+      "hit_rate": 0.264978579193043
+    }
+  ],
+  "by_league": [
+    {
+      "division": "P1",
+      "n": 1016,
+      "rps_model": 0.18036574999044577,
+      "rps_bookmaker": 0.18021515637831498
+    },
+    {
+      "division": "G1",
+      "n": 510,
+      "rps_model": 0.19083490957694002,
+      "rps_bookmaker": 0.19036367180664432
+    },
+    {
+      "division": "N1",
+      "n": 1035,
+      "rps_model": 0.1910822008759449,
+      "rps_bookmaker": 0.18820546826704082
+    },
+    {
+      "division": "SP1",
+      "n": 1269,
+      "rps_model": 0.1923736880079731,
+      "rps_bookmaker": 0.18871550355450772
+    },
+    {
+      "division": "T1",
+      "n": 1136,
+      "rps_model": 0.19271970635874527,
+      "rps_bookmaker": 0.18683361377560387
+    },
+    {
+      "division": "I1",
+      "n": 1260,
+      "rps_model": 0.19276694730030183,
+      "rps_bookmaker": 0.18802031511279052
+    },
+    {
+      "division": "CHN",
+      "n": 856,
+      "rps_model": 0.1940222495800241,
+      "rps_bookmaker": 0.18401702774835324
+    },
+    {
+      "division": "SC0",
+      "n": 767,
+      "rps_model": 0.19439727172181387,
+      "rps_bookmaker": 0.1921560533327357
+    },
+    {
+      "division": "RUS",
+      "n": 660,
+      "rps_model": 0.1963554070490139,
+      "rps_bookmaker": 0.19604213432405462
+    },
+    {
+      "division": "D1",
+      "n": 1008,
+      "rps_model": 0.1972982509061225,
+      "rps_bookmaker": 0.19289017070793452
+    },
+    {
+      "division": "B1",
+      "n": 1043,
+      "rps_model": 0.20231049021927233,
+      "rps_bookmaker": 0.1997947356118354
+    },
+    {
+      "division": "E0",
+      "n": 1250,
+      "rps_model": 0.20244884703071808,
+      "rps_bookmaker": 0.19665535925980618
+    },
+    {
+      "division": "F1",
+      "n": 1017,
+      "rps_model": 0.20778219695267994,
+      "rps_bookmaker": 0.20268275803272848
+    },
+    {
+      "division": "BRA",
+      "n": 1382,
+      "rps_model": 0.20798588434261844,
+      "rps_bookmaker": 0.1993278829676643
+    },
+    {
+      "division": "MEX",
+      "n": 1173,
+      "rps_model": 0.20803764055113128,
+      "rps_bookmaker": 0.20207893533441584
+    },
+    {
+      "division": "ROM",
+      "n": 1085,
+      "rps_model": 0.20826167430139866,
+      "rps_bookmaker": 0.20235537308176144
+    },
+    {
+      "division": "IRL",
+      "n": 609,
+      "rps_model": 0.2086001283801458,
+      "rps_bookmaker": 0.20062462038203852
+    },
+    {
+      "division": "FIN",
+      "n": 617,
+      "rps_model": 0.2101846918868876,
+      "rps_bookmaker": 0.20505606109439736
+    },
+    {
+      "division": "DEN",
+      "n": 667,
+      "rps_model": 0.21069726823542273,
+      "rps_bookmaker": 0.20311432740835328
+    },
+    {
+      "division": "SC2",
+      "n": 619,
+      "rps_model": 0.21085706212784325,
+      "rps_bookmaker": 0.20490707192886953
+    },
+    {
+      "division": "NOR",
+      "n": 851,
+      "rps_model": 0.21129167541010535,
+      "rps_bookmaker": 0.20197412078760077
+    },
+    {
+      "division": "I2",
+      "n": 1269,
+      "rps_model": 0.2117325250598944,
+      "rps_bookmaker": 0.20647095350989408
+    },
+    {
+      "division": "AUT",
+      "n": 657,
+      "rps_model": 0.21248359020144397,
+      "rps_bookmaker": 0.20616904018876447
+    },
+    {
+      "division": "ARG",
+      "n": 1880,
+      "rps_model": 0.2130541529657266,
+      "rps_bookmaker": 0.20838215818623773
+    },
+    {
+      "division": "SP2",
+      "n": 1548,
+      "rps_model": 0.21463390726337148,
+      "rps_bookmaker": 0.21047288169585046
+    },
+    {
+      "division": "SC1",
+      "n": 617,
+      "rps_model": 0.2149644691766738,
+      "rps_bookmaker": 0.20932526602922968
+    },
+    {
+      "division": "E2",
+      "n": 1835,
+      "rps_model": 0.2153875119273521,
+      "rps_bookmaker": 0.2127691942835905
+    },
+    {
+      "division": "SUI",
+      "n": 770,
+      "rps_model": 0.2178302200042141,
+      "rps_bookmaker": 0.21241437409659703
+    },
+    {
+      "division": "E1",
+      "n": 1860,
+      "rps_model": 0.21786335118074124,
+      "rps_bookmaker": 0.21315101474541373
+    },
+    {
+      "division": "POL",
+      "n": 1051,
+      "rps_model": 0.21882513362111805,
+      "rps_bookmaker": 0.21608299460984864
+    },
+    {
+      "division": "D2",
+      "n": 1026,
+      "rps_model": 0.21897010184475738,
+      "rps_bookmaker": 0.21753406353052346
+    },
+    {
+      "division": "USA",
+      "n": 1823,
+      "rps_model": 0.21960286689790787,
+      "rps_bookmaker": 0.2119367655666801
+    },
+    {
+      "division": "EC",
+      "n": 1867,
+      "rps_model": 0.22056926854353928,
+      "rps_bookmaker": 0.21319416813944161
+    },
+    {
+      "division": "E3",
+      "n": 1844,
+      "rps_model": 0.22069106841429575,
+      "rps_bookmaker": 0.21766787876986796
+    },
+    {
+      "division": "SWE",
+      "n": 856,
+      "rps_model": 0.2215825873860445,
+      "rps_bookmaker": 0.21266051334058608
+    },
+    {
+      "division": "F2",
+      "n": 1107,
+      "rps_model": 0.22169267340065885,
+      "rps_bookmaker": 0.21689500461499436
+    },
+    {
+      "division": "JAP",
+      "n": 1061,
+      "rps_model": 0.22272178250271013,
+      "rps_bookmaker": 0.2174136243603248
+    },
+    {
+      "division": "SC3",
+      "n": 614,
+      "rps_model": 0.22523135893770188,
+      "rps_bookmaker": 0.22233676596364307
+    }
+  ],
+  "reliability": [
+    {
+      "outcome": "home",
+      "forecast": 0.0824500024318695,
+      "observed": 0.0944206008583691,
+      "n": 233
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.15951259434223175,
+      "observed": 0.15157353885677585,
+      "n": 1557
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.2613535225391388,
+      "observed": 0.2537694270470888,
+      "n": 4311
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.35527417063713074,
+      "observed": 0.348807908509401,
+      "n": 10318
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.447503924369812,
+      "observed": 0.43935643564356436,
+      "n": 11312
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.5455182790756226,
+      "observed": 0.5346824332561259,
+      "n": 8203
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.6414023637771606,
+      "observed": 0.6348955034832172,
+      "n": 3158
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.74533611536026,
+      "observed": 0.7221238938053097,
+      "n": 1695
+    },
+    {
+      "outcome": "home",
+      "forecast": 0.8436078429222107,
+      "observed": 0.8261421319796954,
+      "n": 788
+    },
+    {
+      "outcome": "draw",
+      "forecast": 0.08458255976438522,
+      "observed": 0.10743801652892562,
+      "n": 363
+    },
+    {
+      "outcome": "draw",
+      "forecast": 0.16312842071056366,
+      "observed": 0.1732409381663113,
+      "n": 3752
+    },
+    {
+      "outcome": "draw",
+      "forecast": 0.26172947883605957,
+      "observed": 0.2672631199711781,
+      "n": 33308
+    },
+    {
+      "outcome": "draw",
+      "forecast": 0.3144436776638031,
+      "observed": 0.30857415810843086,
+      "n": 4187
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.06994472444057465,
+      "observed": 0.06923076923076923,
+      "n": 1950
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.1627904623746872,
+      "observed": 0.17324362789494113,
+      "n": 7729
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.24921207129955292,
+      "observed": 0.25672892550245013,
+      "n": 14081
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.3439021706581116,
+      "observed": 0.3418934067053908,
+      "n": 9813
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.44274213910102844,
+      "observed": 0.44541577825159917,
+      "n": 4690
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.5441966652870178,
+      "observed": 0.5308641975308642,
+      "n": 2106
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.6448524594306946,
+      "observed": 0.6441326530612245,
+      "n": 784
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.7429233193397522,
+      "observed": 0.7587939698492462,
+      "n": 398
+    },
+    {
+      "outcome": "away",
+      "forecast": 0.8164952993392944,
+      "observed": 0.7966101694915254,
+      "n": 59
+    }
+  ],
+  "feature_importance": [
+    {
+      "feature": "EloExpHome",
+      "gain": 0.31755736470222473
+    },
+    {
+      "feature": "EloDiff",
+      "gain": 0.2945633828639984
+    },
+    {
+      "feature": "EwGoalDiff",
+      "gain": 0.04166936129331589
+    },
+    {
+      "feature": "EwTargetDiff",
+      "gain": 0.02697264961898327
+    },
+    {
+      "feature": "ShotsDiff",
+      "gain": 0.018459636718034744
+    },
+    {
+      "feature": "LeagueGoals",
+      "gain": 0.01807764358818531
+    },
+    {
+      "feature": "PPG5Diff",
+      "gain": 0.017142020165920258
+    },
+    {
+      "feature": "LeagueHomeRate",
+      "gain": 0.01673959568142891
+    },
+    {
+      "feature": "CornersDiff",
+      "gain": 0.01663867011666298
+    },
+    {
+      "feature": "LeagueDrawRate",
+      "gain": 0.015447023324668407
+    },
+    {
+      "feature": "HomeEwGF",
+      "gain": 0.01540375780314207
+    },
+    {
+      "feature": "HomeEwShots",
+      "gain": 0.013721160590648651
+    },
+    {
+      "feature": "HomeEwGA",
+      "gain": 0.013351697474718094
+    },
+    {
+      "feature": "AwayEwShotsA",
+      "gain": 0.01323570404201746
+    },
+    {
+      "feature": "AwayEwGF",
+      "gain": 0.012492435052990913
+    },
+    {
+      "feature": "AwayEwTargetA",
+      "gain": 0.011493516154587269
+    },
+    {
+      "feature": "HomeEwTarget",
+      "gain": 0.011275826022028923
+    },
+    {
+      "feature": "HomeEwShotsA",
+      "gain": 0.011259512044489384
+    },
+    {
+      "feature": "AwayEwGA",
+      "gain": 0.011120355688035488
+    },
+    {
+      "feature": "VenuePPG5Diff",
+      "gain": 0.010915328748524189
+    },
+    {
+      "feature": "AwayEwShots",
+      "gain": 0.010215606540441513
+    },
+    {
+      "feature": "TargetDiff",
+      "gain": 0.01020125113427639
+    },
+    {
+      "feature": "AwayEwTarget",
+      "gain": 0.009633583948016167
+    },
+    {
+      "feature": "AwayGA",
+      "gain": 0.00961470976471901
+    },
+    {
+      "feature": "HomeEwTargetA",
+      "gain": 0.009432224556803703
+    },
+    {
+      "feature": "HomeGA",
+      "gain": 0.009103740565478802
+    },
+    {
+      "feature": "RestDiff",
+      "gain": 0.009008939377963543
+    },
+    {
+      "feature": "PPG3Diff",
+      "gain": 0.008846077136695385
+    },
+    {
+      "feature": "AwayGF",
+      "gain": 0.008335601538419724
+    },
+    {
+      "feature": "HomeGF",
+      "gain": 0.008071476593613625
+    }
+  ]
+}

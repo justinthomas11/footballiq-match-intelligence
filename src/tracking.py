@@ -1,73 +1,39 @@
 """
-src/tracking.py — FootballIQ MLflow Experiment Tracker
-========================================================
-Logs each prediction run to the existing mlflow.db in the project root.
+src/tracking.py — optional MLflow logging of training runs
+===========================================================
+train.py calls log_training() after evaluation. If mlflow is not installed it does
+nothing, so MLflow stays an optional dependency.
+
+    mlflow ui --backend-store-uri sqlite:///mlflow.db
 """
 
 import logging
-import subprocess
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
-
-BASE_DIR        = Path(__file__).resolve().parent.parent   # project root
-EXPERIMENT_NAME = "FootballIQ-Predictions"
-
-
-def _git_sha() -> str:
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=str(BASE_DIR), stderr=subprocess.DEVNULL,
-        ).decode().strip()
-    except Exception:
-        return "local"
+BASE_DIR = Path(__file__).resolve().parent.parent
+EXPERIMENT = "FootballIQ-Training"
 
 
-def log_prediction(result: dict) -> str:
-    """Log a prediction run. Returns run_id or '' on failure (non-fatal)."""
+def log_training(report: dict, params: dict, artifacts: list[Path]) -> str:
+    """Log params, test metrics and artefacts. Returns the run id, or '' when skipped."""
     try:
         import mlflow
-
+    except ImportError:
+        return ""
+    try:
         mlflow.set_tracking_uri(f"sqlite:///{BASE_DIR / 'mlflow.db'}")
-        mlflow.set_experiment(EXPERIMENT_NAME)
-
-        fixture  = result.get("fixture",               {})
-        blended  = result.get("blended_probabilities", {})
-        llm      = result.get("llm_report",            {})
-        elo      = result.get("elo_ratings",           {})
-        context  = result.get("scraped_context",       {})
-
-        run_name = f"{fixture.get('home_team','?')} vs {fixture.get('away_team','?')}"
-
-        with mlflow.start_run(run_name=run_name):
-            # Parameters
-            mlflow.log_param("home_team",         fixture.get("home_team",         "Unknown"))
-            mlflow.log_param("away_team",         fixture.get("away_team",         "Unknown"))
-            mlflow.log_param("match_date",        fixture.get("match_date",        "Unknown"))
-            mlflow.log_param("predicted_outcome", llm.get("predicted_outcome",     "Unknown"))
-            mlflow.log_param("confidence",        llm.get("confidence",            "Unknown"))
-            mlflow.log_param("model_version",     _git_sha())
-            mlflow.log_param("data_source",       context.get("source",            "unknown"))
-            mlflow.log_param("rf_weight",         result.get("blend_weights", {}).get("rf",  0.6))
-            mlflow.log_param("elo_weight",        result.get("blend_weights", {}).get("elo", 0.4))
-
-            # Metrics
-            mlflow.log_metric("prob_home", blended.get("home", 0.0))
-            mlflow.log_metric("prob_draw", blended.get("draw", 0.0))
-            mlflow.log_metric("prob_away", blended.get("away", 0.0))
-            mlflow.log_metric("home_elo",  elo.get("home", 0.0))
-            mlflow.log_metric("away_elo",  elo.get("away", 0.0))
-            mlflow.log_metric("elo_diff",  elo.get("home", 0.0) - elo.get("away", 0.0))
-
-            # Tags
-            mlflow.set_tag("pipeline",  "FootballIQ")
-            mlflow.set_tag("llm_model", "claude-sonnet-4-20250514")
-
-            run_id = mlflow.active_run().info.run_id
-            logger.info(f"MLflow run logged: {run_id}")
-            return run_id
-
-    except Exception as exc:
+        mlflow.set_experiment(EXPERIMENT)
+        with mlflow.start_run(run_name=f"train {report['trained_at'][:10]}") as run:
+            mlflow.log_params({**params, "data_end": report["data_range"][1],
+                               "n_test": report["split"]["test"]["n_with_odds"]})
+            for model, scores in report["test_1x2"].items():
+                key = "".join(c if c.isalnum() else "_" for c in model.lower()).strip("_")
+                mlflow.log_metrics({f"{key}.{m}": v for m, v in scores.items() if m != "n"})
+            mlflow.log_metrics({f"goals.{k}": v for k, v in report["test_goals"].items()})
+            for path in artifacts:
+                mlflow.log_artifact(str(path))
+            return run.info.run_id
+    except Exception as exc:  # tracking must never break training
         logger.warning(f"MLflow logging skipped: {exc}")
         return ""

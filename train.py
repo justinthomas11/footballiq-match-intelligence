@@ -1,156 +1,224 @@
 """
-train.py — FootballIQ Training Script
-======================================
-Trains a calibrated XGBClassifier on historical match data and saves:
-  - models/xgb_model.pkl       : CalibratedClassifierCV
-  - models/elo_state.pkl       : dict mapping team → latest Elo rating
-  - models/team_list.pkl       : sorted list of known teams
-  - models/feature_names.pkl   : ordered feature column names
+train.py — FootballIQ training + honest backtest
+=================================================
+Time-ordered split (no shuffling, no future data in features):
+    train  : matches before VALID_START
+    valid  : VALID_START .. TEST_START   (early stopping, temperature calibration)
+    test   : TEST_START onwards          (touched once, for the reported metrics)
 
-Run from the project root:
+Models
+    outcome : XGBoost multiclass classifier -> P(home, draw, away)
+    goals   : two XGBoost Poisson regressors -> expected goals -> scoreline grid
+
+Baselines on the same test matches: training base rates, Elo-only logistic
+regression, and bookmaker odds with the margin removed.
+
+After evaluation the models are refit on all data (same tree counts) and saved to
+models/footballiq.joblib (weights only: team state is rebuilt from live data at
+prediction time, see src/predict.py) and the report to models/metrics.json.
+
     python train.py
 """
 
-import os
-import pickle
-import warnings
-import pandas as pd
-import numpy as np
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import classification_report
-from sklearn.utils.class_weight import compute_class_weight
-from sklearn.calibration import CalibratedClassifierCV
-from xgboost import XGBClassifier
+import joblib
+import numpy as np
+import pandas as pd
+from scipy.optimize import minimize_scalar
+from sklearn.linear_model import LogisticRegression
+from xgboost import XGBClassifier, XGBRegressor
 
-warnings.filterwarnings("ignore")
+from src import features as F
+from src import markets, metrics
+from src.bets import backtest_picks
+from src.leagues import TOP4
+from src.data_update import load_all
+from src.tracking import log_training
 
-# ── Paths ─────────────────────────────────────────────────────────────────────
-BASE_DIR   = Path(__file__).resolve().parent
-DATA_DIR   = BASE_DIR / "Data"
+BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
-MODELS_DIR.mkdir(parents=True, exist_ok=True)
+BUNDLE = MODELS_DIR / "footballiq.joblib"
+METRICS_JSON = MODELS_DIR / "metrics.json"
 
-MATCHES_CSV = DATA_DIR / "Matches.csv"
-ELO_CSV     = DATA_DIR / "EloRatings.csv"
+VALID_START = "2022-07-01"
+TEST_START = "2023-07-01"
+SEED = 42
+ODDS = ["OddHome", "OddDraw", "OddAway"]
 
-FEATURES = [
-    "EloDiff", "AbsEloDiff",
-    "Form3Diff", "AbsForm5Diff",
-    "ShotDiff", "AbsShotDiff",
-    "TargetDiff",
-    "CornerDiff", "CardDiff",
-    "LowScoringBias",
-    "OddHome", "OddDraw", "OddAway",
-]
-
-LABEL_MAP    = {"H": 0, "D": 1, "A": 2}
-LABEL_DECODE = {0: "Home Win", 1: "Draw", 2: "Away Win"}
+XGB_PARAMS = dict(max_depth=4, learning_rate=0.03, subsample=0.8, colsample_bytree=0.8,
+                  min_child_weight=20, tree_method="hist", random_state=SEED, n_jobs=-1)
 
 
-def load_and_prepare(path: Path) -> pd.DataFrame:
-    print(f"📂  Loading matches from {path} …")
-    df = pd.read_csv(path, parse_dates=["MatchDate"], low_memory=False)
-
-    # Drop rows with no result
-    df = df.dropna(subset=["FTResult"])
-
-    # Fill numeric NaNs with medians
-    num_cols = df.select_dtypes(include="number").columns
-    df[num_cols] = df[num_cols].fillna(df[num_cols].median())
-
-    # ── Feature engineering ───────────────────────────────────────────────
-    df["EloDiff"]        = df["HomeElo"]     - df["AwayElo"]
-    df["Form3Diff"]      = df["Form3Home"]   - df["Form3Away"]
-    df["Form5Diff"]      = df["Form5Home"]   - df["Form5Away"]
-    df["ShotDiff"]       = df["HomeShots"]   - df["AwayShots"]
-    df["TargetDiff"]     = df["HomeTarget"]  - df["AwayTarget"]
-    df["CornerDiff"]     = df["HomeCorners"] - df["AwayCorners"]
-    df["CardDiff"]       = (df["HomeYellow"] + df["HomeRed"]) - \
-                           (df["AwayYellow"] + df["AwayRed"])
-
-    df["AbsEloDiff"]     = df["EloDiff"].abs()
-    df["AbsForm5Diff"]   = df["Form5Diff"].abs()
-    df["AbsShotDiff"]    = df["ShotDiff"].abs()
-
-    df["LowScoringBias"] = (df["OddHome"] + df["OddAway"]) / df["OddDraw"]
-
-    df["ResultLabel"]    = df["FTResult"].map(LABEL_MAP)
-    df = df.dropna(subset=["ResultLabel"] + FEATURES)
-    df["ResultLabel"]    = df["ResultLabel"].astype(int)
-
-    print(f"   ✔  {len(df):,} usable rows after cleaning.")
-    return df
+def softmax_t(P: np.ndarray, t: float) -> np.ndarray:
+    """Temperature-scale probabilities (t > 1 softens, t < 1 sharpens)."""
+    z = np.log(np.clip(P, 1e-15, 1)) / t
+    z = np.exp(z - z.max(axis=1, keepdims=True))
+    return z / z.sum(axis=1, keepdims=True)
 
 
-def build_elo_state(df: pd.DataFrame) -> dict:
-    """Return the most-recent Elo per team, scraped from match records."""
-    df_sorted = df.sort_values("MatchDate")
-    elo_state: dict = {}
-    for _, row in df_sorted.iterrows():
-        if not pd.isna(row.get("HomeElo", float("nan"))):
-            elo_state[row["HomeTeam"]] = float(row["HomeElo"])
-        if not pd.isna(row.get("AwayElo", float("nan"))):
-            elo_state[row["AwayTeam"]] = float(row["AwayElo"])
-    return elo_state
+def fit_outcome(Xtr, ytr, Xva, yva):
+    clf = XGBClassifier(objective="multi:softprob", n_estimators=3000,
+                        early_stopping_rounds=100, eval_metric="mlogloss", **XGB_PARAMS)
+    clf.fit(Xtr, ytr, eval_set=[(Xva, yva)], verbose=False)
+    P_va = clf.predict_proba(Xva)
+    t = minimize_scalar(lambda t: metrics.log_loss(softmax_t(P_va, t), yva.to_numpy()),
+                        bounds=(0.5, 2.0), method="bounded").x
+    return clf, float(t)
 
 
-def train(df: pd.DataFrame):
-    X = df[FEATURES]
-    y = df["ResultLabel"]
+def fit_goals(Xtr, gtr, Xva, gva):
+    reg = XGBRegressor(objective="count:poisson", n_estimators=3000,
+                       early_stopping_rounds=100, eval_metric="poisson-nloglik", **XGB_PARAMS)
+    reg.fit(Xtr, gtr, eval_set=[(Xva, gva)], verbose=False)
+    return reg
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
 
-    # Class weights
-    classes  = np.unique(y_train)
-    weights  = compute_class_weight("balanced", classes=classes, y=y_train)
-    cw       = dict(zip(classes, weights))
-    sample_w = y_train.map(cw)
+def poisson_1x2_over(lam_h: np.ndarray, lam_a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    out = [markets.goal_markets(markets.score_matrix(h, a)) for h, a in zip(lam_h, lam_a)]
+    return (np.array([[m["home_win"], m["draw"], m["away_win"]] for m in out]),
+            np.array([m["over_2_5"] for m in out]))
 
-    print("⚙️   Training XGBClassifier …")
-    xgb = XGBClassifier(
-        n_estimators=500,
-        max_depth=6,
-        learning_rate=0.05,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        objective="multi:softprob",
-        num_class=3,
-        eval_metric="mlogloss",
-        tree_method="hist",
-        random_state=42,
-        n_jobs=-1,
-        verbosity=0,
-    )
-    xgb.fit(X_train, y_train, sample_weight=sample_w)
 
-    print("🔧  Calibrating probabilities (isotonic, cv=3) …")
-    calibrated = CalibratedClassifierCV(estimator=xgb, method="isotonic", cv=3)
-    calibrated.fit(X_train, y_train)
+def bookmaker_probs(df: pd.DataFrame) -> np.ndarray:
+    inv = 1.0 / df[ODDS].to_numpy(float)
+    return inv / inv.sum(axis=1, keepdims=True)
 
-    pred = calibrated.predict(X_test)
-    print("\n📊  Classification Report:")
-    print(classification_report(y_test, pred,
-                                target_names=["Home Win", "Draw", "Away Win"]))
-    return calibrated
+
+def value_backtest(P: np.ndarray, df: pd.DataFrame, threshold: float) -> dict:
+    """Flat 1-unit bets on every outcome where model_prob * odds - 1 >= threshold."""
+    odds = df[ODDS].to_numpy(float)
+    bet = (P * odds - 1) >= threshold
+    won = np.eye(3, dtype=bool)[df["y"].to_numpy()]
+    profit = np.where(bet & won, odds - 1, 0) - np.where(bet & ~won, 1, 0)
+    n = int(bet.sum())
+    return {"threshold": threshold, "bets": n, "profit_units": float(profit.sum()),
+            "roi": float(profit.sum() / n) if n else 0.0,
+            "hit_rate": float((bet & won).sum() / n) if n else 0.0}
 
 
 def main():
-    df        = load_and_prepare(MATCHES_CSV)
-    elo_state = build_elo_state(df)
-    team_list = sorted(elo_state.keys())
-    model     = train(df)
+    print("Loading matches and replaying Elo ...")
+    df = F.prepare(load_all())
+    data = F.build_training_frame(df)
+    tr = data[data.MatchDate < VALID_START]
+    va = data[(data.MatchDate >= VALID_START) & (data.MatchDate < TEST_START)]
+    te = data[data.MatchDate >= TEST_START]
+    print(f"  train {len(tr):,}  valid {len(va):,}  test {len(te):,}")
 
-    with open(MODELS_DIR / "xgb_model.pkl",    "wb") as f: pickle.dump(model,     f)
-    with open(MODELS_DIR / "elo_state.pkl",    "wb") as f: pickle.dump(elo_state, f)
-    with open(MODELS_DIR / "team_list.pkl",    "wb") as f: pickle.dump(team_list, f)
-    with open(MODELS_DIR / "feature_names.pkl","wb") as f: pickle.dump(FEATURES,  f)
+    X = lambda d: d[F.FEATURES]
+    clf, temp = fit_outcome(X(tr), tr.y, X(va), va.y)
+    g_home = fit_goals(X(tr), tr.FTHome, X(va), va.FTHome)
+    g_away = fit_goals(X(tr), tr.FTAway, X(va), va.FTAway)
+    print(f"  trees: outcome {clf.best_iteration + 1}, home goals {g_home.best_iteration + 1}, "
+          f"away goals {g_away.best_iteration + 1}; temperature {temp:.3f}")
 
-    print(f"\n✅  Artefacts saved to {MODELS_DIR}/")
-    print(f"   Teams tracked : {len(team_list)}")
+    # ── Test-set evaluation (models trained on train only) ──────────────────
+    y = te.y.to_numpy()
+    P_model = softmax_t(clf.predict_proba(X(te)), temp)
+    lam_h, lam_a = g_home.predict(X(te)), g_away.predict(X(te))
+    P_pois, p_over = poisson_1x2_over(lam_h, lam_a)
+    elo_lr = LogisticRegression(max_iter=1000).fit(tr[["EloDiff"]], tr.y)
+    base = np.bincount(tr.y, minlength=3) / len(tr)
+
+    odds_ok = (te[ODDS].notna() & (te[ODDS] > 1)).all(axis=1).to_numpy()
+    sub, ys, Pm = te[odds_ok], y[odds_ok], P_model[odds_ok]
+    P_book = bookmaker_probs(sub)
+    results = {
+        "FootballIQ outcome model": metrics.evaluate(Pm, ys),
+        "FootballIQ Poisson goals model": metrics.evaluate(P_pois[odds_ok], ys),
+        "Elo-only logistic": metrics.evaluate(elo_lr.predict_proba(sub[["EloDiff"]]), ys),
+        "Base rates": metrics.evaluate(np.tile(base, (len(ys), 1)), ys),
+        "Bookmaker (margin removed)": metrics.evaluate(P_book, ys),
+    }
+
+    over = (te.FTHome + te.FTAway).to_numpy() > 2.5
+    goals = {
+        "home_goals_mae": float(np.mean(np.abs(lam_h - te.FTHome))),
+        "away_goals_mae": float(np.mean(np.abs(lam_a - te.FTAway))),
+        "over_2_5_brier": float(np.mean((p_over - over) ** 2)),
+        "over_2_5_base_rate_brier": float(np.mean((over.mean() - over) ** 2)),
+    }
+
+    by_league = (pd.DataFrame({"division": sub.Division.to_numpy(),
+                               "rps_model": metrics.rps_rows(Pm, ys),
+                               "rps_bookmaker": metrics.rps_rows(P_book, ys)})
+                 .groupby("division").agg(n=("rps_model", "size"), rps_model=("rps_model", "mean"),
+                                          rps_bookmaker=("rps_bookmaker", "mean"))
+                 .query("n >= 300").sort_values("rps_model").reset_index().to_dict("records"))
+
+    # ── Priority leagues: metrics and the high-confidence pick rule ─────────
+    top4 = sub.Division.isin(TOP4).to_numpy()
+    sub4, ys4, Pm4 = sub[top4], ys[top4], Pm[top4]
+    results_top4 = {
+        "FootballIQ outcome model": metrics.evaluate(Pm4, ys4),
+        "Elo-only logistic": metrics.evaluate(elo_lr.predict_proba(sub4[["EloDiff"]]), ys4),
+        "Base rates": metrics.evaluate(np.tile(base, (len(ys4), 1)), ys4),
+        "Bookmaker (margin removed)": metrics.evaluate(P_book[top4], ys4),
+    }
+    season = np.where(sub4.MatchDate.dt.month >= 7, sub4.MatchDate.dt.year, sub4.MatchDate.dt.year - 1)
+    picks = {"all_top4": backtest_picks(Pm4, sub4),
+             "by_league": {lg: backtest_picks(Pm4[(sub4.Division == lg).to_numpy()], sub4[sub4.Division == lg])
+                           for lg in TOP4},
+             "by_season": {f"{s}/{(s + 1) % 100:02d}": backtest_picks(Pm4[season == s], sub4[season == s])
+                           for s in sorted(set(season))}}
+
+    importance = sorted(zip(F.FEATURES, clf.feature_importances_.astype(float)), key=lambda kv: -kv[1])
+
+    report = {
+        "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "data_range": [str(df.MatchDate.min().date()), str(df.MatchDate.max().date())],
+        "split": {"train": {"from": str(tr.MatchDate.min().date()), "to": VALID_START, "n": len(tr)},
+                  "valid": {"from": VALID_START, "to": TEST_START, "n": len(va)},
+                  "test": {"from": TEST_START, "to": str(te.MatchDate.max().date()), "n": len(te),
+                           "n_with_odds": int(odds_ok.sum())}},
+        "trees": {"outcome": clf.best_iteration + 1, "goals_home": g_home.best_iteration + 1,
+                  "goals_away": g_away.best_iteration + 1},
+        "temperature": temp,
+        "test_1x2": results,
+        "test_goals": goals,
+        "test_1x2_top4": results_top4,
+        "picks_backtest_top4": picks,
+        "value_backtest": [value_backtest(Pm, sub, t) for t in (0.0, 0.05, 0.10)],
+        "by_league": by_league,
+        "reliability": metrics.reliability(P_model, y),
+        "feature_importance": [{"feature": f, "gain": g} for f, g in importance],
+    }
+
+    print("\nTest set (matches with bookmaker odds):")
+    print(pd.DataFrame(results).T.round(4).to_string())
+    print("\nGoals:", {k: round(v, 4) for k, v in goals.items()})
+    print("Value backtest:", report["value_backtest"])
+    print("\nTop-4 leagues:")
+    print(pd.DataFrame(results_top4).T.round(4).to_string())
+    print("High-confidence picks (top 4):", json.dumps(picks["all_top4"], indent=1))
+
+    # ── Refit on everything for deployment, same tree counts ────────────────
+    print("\nRefitting on all matches for deployment ...")
+    final_clf = XGBClassifier(objective="multi:softprob", n_estimators=clf.best_iteration + 1, **XGB_PARAMS)
+    final_clf.fit(X(data), data.y)
+    final_goals = {}
+    for side, reg in (("Home", g_home), ("Away", g_away)):
+        m = XGBRegressor(objective="count:poisson", n_estimators=reg.best_iteration + 1, **XGB_PARAMS)
+        final_goals[side] = m.fit(X(data), data[f"FT{side}"])
+
+    MODELS_DIR.mkdir(exist_ok=True)
+    joblib.dump({
+        "outcome": final_clf, "temperature": temp,
+        "goals_home": final_goals["Home"], "goals_away": final_goals["Away"],
+        "features": F.FEATURES,
+        "data_end": report["data_range"][1],
+    }, BUNDLE, compress=3)
+    METRICS_JSON.write_text(json.dumps(report, indent=2))
+    print(f"Saved {BUNDLE.name} ({BUNDLE.stat().st_size / 1e6:.1f} MB) and {METRICS_JSON.name}")
+    run_id = log_training(report, {**XGB_PARAMS, "valid_start": VALID_START, "test_start": TEST_START,
+                                   **report["trees"], "temperature": temp}, [METRICS_JSON])
+    if run_id:
+        print(f"MLflow run {run_id}")
 
 
 if __name__ == "__main__":
