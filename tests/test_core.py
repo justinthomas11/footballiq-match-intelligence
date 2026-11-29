@@ -67,7 +67,7 @@ def test_snapshot_matches_training_features_of_next_match():
     last = df.iloc[-1]
     history = F.prepare(raw.iloc[:-1])
     snap, leagues = F.team_snapshot(history), F.league_snapshot(history)
-    served = F.fixture_features(snap, leagues, last.HomeTeam, last.AwayTeam, last.MatchDate)
+    served = F.fixture_features(snap, leagues, last.HomeTeam, last.AwayTeam, last.MatchDate, history)
     trained = F.build_training_frame(df)[F.FEATURES].iloc[[-1]].reset_index(drop=True)
     pd.testing.assert_frame_equal(served, trained, check_exact=False, rtol=1e-9)
 
@@ -217,3 +217,17 @@ def test_schedule_maps_names_and_lists_upcoming_meetings():
     assert schedule.meetings(s, "Arsenal", "Brentford", date(2026, 11, 30)) == []
     assert schedule.meetings(s, "Tottenham", "Man United", date(2026, 11, 30)) == [date(2026, 12, 5)]
     assert schedule.season_year(date(2027, 3, 1)) == 2026 and schedule.season_year(date(2026, 8, 1)) == 2026
+
+
+def test_head_to_head_uses_only_earlier_meetings_at_each_ground():
+    rows = [("2020-01-01", "A", "B", 2, 0), ("2020-06-01", "B", "A", 1, 1), ("2021-01-01", "A", "B", 0, 1),
+            ("2021-06-01", "B", "A", 3, 0), ("2022-01-01", "A", "B", 1, 0)]
+    df = pd.DataFrame(rows, columns=["MatchDate", "HomeTeam", "AwayTeam", "FTHome", "FTAway"])
+    df["MatchDate"] = pd.to_datetime(df.MatchDate)
+    h = F._h2h(df)
+    assert h.iloc[0].isna().all()  # first meeting: nothing to go on
+    last = h.iloc[4]  # A hosts B; earlier at A: +2, -1; earlier at B (from A's view): 0, -3
+    assert last.H2HHereGD == pytest.approx(0.5) and last.H2HHereRes == pytest.approx(0.0)
+    assert last.H2HThereGD == pytest.approx(-1.5) and last.H2HThereRes == pytest.approx(-0.5)
+    served = F.h2h_fixture(df.iloc[:4], "A", "B")
+    assert served == pytest.approx(last.to_dict())

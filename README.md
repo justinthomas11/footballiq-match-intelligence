@@ -42,12 +42,12 @@ for log loss, Brier and RPS (ranked probability score).
 
 | Forecast | Log loss | Brier | RPS | Accuracy |
 |---|---|---|---|---|
-| **FootballIQ** | **0.9805** | **0.5839** | **0.1984** | **53.0%** |
+| **FootballIQ** | **0.9789** | **0.5829** | **0.1980** | **52.9%** |
 | Elo only | 0.9853 | 0.5875 | 0.1997 | 52.3% |
 | Base rates | 1.0753 | 0.6507 | 0.2305 | 43.4% |
 | Bookmaker, margin removed | 0.9647 | 0.5735 | 0.1936 | 54.2% |
 
-**All 38 leagues** (41,515 matches): FootballIQ RPS 0.2094, Elo only 0.2106, base rates
+**All 38 leagues** (41,515 matches): FootballIQ RPS 0.2093, Elo only 0.2106, base rates
 0.2283, bookmaker 0.2044. Goals model: over-2.5 Brier 0.2435 against 0.2496 for the base rate. The probabilities are well calibrated: when FootballIQ says
 60%, it happens close to 60% of the time.
 
@@ -58,9 +58,27 @@ validation season before touching the test seasons:
 - **Helped:** decaying averages (half-life 6 games) of goals, shots and shots on target
   both for *and against* each team. Top-4 RPS went from 0.1990 to 0.1984, closing about
   11% of the gap to the bookmaker.
+- **Helped a little:** head-to-head, meaning goal difference and results over the last 5 meetings at
+  this ground and the last 5 at the other ground. It improved forecasts in 4 of 5 seasons in a
+  walk-forward check (2019/20 to 2025/26); top-4 RPS went from 0.1984 to 0.1980. Any-venue and
+  last-two-seasons head-to-head windows were tested and helped less.
 - **Helped a little:** league context (recent home-win rate, draw rate, goals per game).
 - **Didn't help:** a model trained only on the four priority leagues, retuning Elo's
   K-factor (20 was already best), and blending the model with market odds.
+
+### Player availability: tested, not live yet
+
+Using lineups from [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets) (CC0,
+2012/13 to 2025/26), each regular starter's importance was measured from earlier games only: how
+often he starts, his market value, and his team's goal difference with and without him. Adding
+"which regulars are missing" and squad value to the model improved top-4 forecasts in **every one
+of five test seasons**. Counting only absences already known before kick-off (players who also
+missed the previous game), top-4 RPS improved by 0.0010 (95% range 0.0004 to 0.0015) on 4,300
+matches from 2023/24 to 2025/26. That is about a fifth of the remaining gap to the bookmaker.
+
+It is not in the live model because no open source covers the current season: the dataset stopped
+in July 2026. Switching it on needs a live feed of lineups and injuries, such as an API-Football
+key.
 
 ### Picks, and what they are worth
 
@@ -69,16 +87,16 @@ FootballIQ rates at least 55%. The rule was fixed before the test seasons were s
 
 | | Picks | Won | Return at best price | Return at average price |
 |---|---|---|---|---|
-| Premier League | 337 | 71.2% | −1.4% | −3.7% |
-| Serie A | 314 | 72.6% | +4.2% | +0.7% |
-| La Liga | 277 | 78.3% | +7.4% | +4.7% |
-| Ligue 1 | 217 | 71.0% | −0.2% | −2.9% |
-| **All four** | **1,145** | **73.3%** | **+2.5%** | **−0.3%** |
+| Premier League | 336 | 72.0% | −0.2% | −2.5% |
+| Serie A | 317 | 72.9% | +4.6% | +1.2% |
+| La Liga | 275 | 78.5% | +7.6% | +5.0% |
+| Ligue 1 | 224 | 69.2% | −2.7% | −5.4% |
+| **All four** | **1,152** | **73.3%** | **+2.5%** | **−0.3%** |
 
-The 95% range for the overall return at best price is −1.3% to +6.0%. It includes zero,
+The 95% range for the overall return at best price is −1.2% to +6.1%. It includes zero,
 so the picks have not been shown to beat the market: they are favourites that usually
 win and pay little. Betting every result where the model saw "value" against the
-market lost 10.9% to 14.0% on the test seasons, depending on the minimum edge, so the
+market lost 10.7% to 12.8% on the test seasons, depending on the minimum edge, so the
 app does not recommend bets on model edges. None of this is betting advice.
 
 ## Always up to date
@@ -124,7 +142,7 @@ football-data.co.uk ─► src/data_update.py   fetch, unify team names, fix dat
                        src/elo.py           Elo replayed from every result
                        src/features.py      pre-match features: Elo, form, home/away form,
                                             decaying goals/shots/shots-on-target for and
-                                            against, rest days, league rates
+                                            against, rest days, league rates, head-to-head
                               │
             ┌─────────────────┴──────────────────┐
             ▼                                    ▼

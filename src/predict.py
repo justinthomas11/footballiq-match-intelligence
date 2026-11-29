@@ -124,7 +124,7 @@ def forecast(home_team: str, away_team: str, state: State, bundle: dict | None =
     if home_team == away_team:
         raise ValueError("Home and away team must differ.")
     X = F.fixture_features(state.snapshot, state.leagues, home_team, away_team,
-                           pd.Timestamp(match_date or date.today()))
+                           pd.Timestamp(match_date or date.today()), state.matches)
     z = np.log(np.clip(bundle["outcome"].predict_proba(X)[0], 1e-15, 1)) / bundle["temperature"]
     p = np.exp(z - z.max())
     probs = dict(zip(F.OUTCOMES, map(float, p / p.sum())))

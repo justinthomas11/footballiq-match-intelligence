@@ -27,6 +27,10 @@ STATS = ["GF", "GA", "Shots", "Target", "Corners"]  # per team, per match
 EW_STATS = ["GF", "GA", "Shots", "ShotsA", "Target", "TargetA"]
 EW_HALFLIFE = 6  # matches
 EW_COLS = [f"Ew{c}" for c in EW_STATS]
+# Head-to-head: the last 5 meetings with this home side hosting, and the last 5 with the roles
+# reversed (picked over any-venue and last-two-seasons windows in a walk-forward check, see README)
+H2H_N = 5
+H2H_COLS = ["H2HHereGD", "H2HHereRes", "H2HThereGD", "H2HThereRes"]
 TEAM_COLS = ["Rating", "PPG3", "PPG5", "VenuePPG5", *STATS, *EW_COLS, "LastMatch"]
 
 FEATURES = [
@@ -38,6 +42,7 @@ FEATURES = [
     *LEAGUE_COLS,
     *[f"{side}{c}" for side in ("Home", "Away") for c in EW_COLS],
     "EwTargetDiff", "EwGoalDiff",
+    *H2H_COLS,
 ]
 LABEL_MAP = {"H": 0, "D": 1, "A": 2}
 OUTCOMES = ["home", "draw", "away"]
@@ -140,7 +145,35 @@ def diff_features(home: pd.DataFrame, away: pd.DataFrame, match_date, league: pd
         X[f"Home{c}"], X[f"Away{c}"] = h[c].to_numpy(), a[c].to_numpy()
     X["EwTargetDiff"] = (h["EwTarget"] - h["EwTargetA"]) - (a["EwTarget"] - a["EwTargetA"])
     X["EwGoalDiff"] = (h["EwGF"] - h["EwGA"]) - (a["EwGF"] - a["EwGA"])
-    return X[FEATURES].astype(float)
+    return X.astype(float)
+
+
+def _h2h(df: pd.DataFrame) -> pd.DataFrame:
+    """Per match, from the home side's view: mean goal difference and result (+1/0/-1) over the
+    last H2H_N earlier meetings at this ground and at the other ground. NaN when there are none."""
+    gd = (df["FTHome"] - df["FTAway"]).astype(float)
+    t = pd.DataFrame({"date": df["MatchDate"], "home": df["HomeTeam"], "away": df["AwayTeam"],
+                      "gd": gd, "res": np.sign(gd)})
+    g = t.groupby(["home", "away"], sort=False)
+    out = pd.DataFrame(index=df.index)
+    for c, name in (("gd", "GD"), ("res", "Res")):
+        out[f"H2HHere{name}"] = g[c].transform(lambda s: s.shift(1).rolling(H2H_N, min_periods=1).mean())
+        t[c] = g[c].transform(lambda s: s.rolling(H2H_N, min_periods=1).mean())  # state after each meeting
+    # reverse fixture: swap its teams so it lines up with the current row, take the latest one before today
+    rev = t.rename(columns={"home": "away", "away": "home"})[["date", "home", "away", "gd", "res"]]
+    m = pd.merge_asof(t[["date", "home", "away"]].reset_index(), rev, on="date", by=["home", "away"],
+                      allow_exact_matches=False).set_index("index").reindex(df.index)
+    out["H2HThereGD"], out["H2HThereRes"] = -m["gd"], -m["res"]  # their goal difference is the away side's
+    return out[H2H_COLS]
+
+
+def h2h_fixture(matches: pd.DataFrame, home_team: str, away_team: str) -> dict:
+    """_h2h for one upcoming fixture, from date-ordered played matches."""
+    here = matches[(matches.HomeTeam == home_team) & (matches.AwayTeam == away_team)].tail(H2H_N)
+    there = matches[(matches.HomeTeam == away_team) & (matches.AwayTeam == home_team)].tail(H2H_N)
+    gd_here, gd_there = (here.FTHome - here.FTAway).astype(float), (there.FTAway - there.FTHome).astype(float)
+    return {"H2HHereGD": gd_here.mean(), "H2HHereRes": np.sign(gd_here).mean(),
+            "H2HThereGD": gd_there.mean(), "H2HThereRes": np.sign(gd_there).mean()}
 
 
 def build_training_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -149,6 +182,8 @@ def build_training_frame(df: pd.DataFrame) -> pd.DataFrame:
     home = rows[rows.is_home].set_index("match").sort_index()
     away = rows[~rows.is_home].set_index("match").sort_index()
     X = diff_features(home, away, df["MatchDate"].to_numpy(), _league_stats(df))
+    X[H2H_COLS] = _h2h(df).to_numpy()
+    X = X[FEATURES]
     X["y"] = df["FTResult"].map(LABEL_MAP).to_numpy()
     for col in ("MatchDate", "Division", "HomeTeam", "AwayTeam", "FTHome", "FTAway",
                 "OddHome", "OddDraw", "OddAway", "MaxHome", "MaxDraw", "MaxAway"):
@@ -187,9 +222,13 @@ def team_snapshot(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def fixture_features(snap: pd.DataFrame, leagues: pd.DataFrame, home_team: str, away_team: str,
-                     match_date) -> pd.DataFrame:
-    """One-row FEATURES frame for an upcoming fixture; league context is the home side's league."""
+                     match_date, matches: pd.DataFrame) -> pd.DataFrame:
+    """One-row FEATURES frame for an upcoming fixture; league context is the home side's league.
+    matches: the prepare()d history, for head-to-head."""
     h = snap.loc[[home_team]].rename(columns={"HomeVenuePPG5": "VenuePPG5"})
     a = snap.loc[[away_team]].rename(columns={"AwayVenuePPG5": "VenuePPG5"})
     league = leagues.reindex([snap.at[home_team, "Division"]])
-    return diff_features(h[TEAM_COLS], a[TEAM_COLS], match_date, league)
+    X = diff_features(h[TEAM_COLS], a[TEAM_COLS], match_date, league)
+    for k, v in h2h_fixture(matches, home_team, away_team).items():
+        X[k] = float(v)
+    return X[FEATURES]
