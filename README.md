@@ -1,171 +1,183 @@
-# FootballIQ — Elo + LLM Match Intelligence Engine
+# FootballIQ
 
-> **XGBoost + Elo ratings + Claude claude-sonnet-4-20250514 → structured pre-match briefings**
+Match forecasts and high-confidence picks for the **Premier League, Serie A, La Liga and
+Ligue 1**, with 34 more leagues behind them. FootballIQ rebuilds every club's rating from
+every result since 2000. It checks for new results every two hours and retrains after
+each round of games, so this weekend's forecasts reflect last weekend.
 
-FootballIQ upgrades the existing football analytics project into a production-grade
-prediction system that layers a RAG-augmented LLM reasoning engine on top of a
-calibrated XGBoost classifier and a live Elo rating system.
+- **Picks:** results that both the betting market and FootballIQ rate as strong
+  favourites in the next round, with their real track record shown next to them.
+- **Match analysis:** win/draw/loss chances, expected goals, a scoreline grid,
+  over/under and both-teams-to-score, form, head-to-head and Elo history. Enter your
+  bookmaker's odds to compare prices. An optional Claude-written briefing explains the
+  numbers.
+- **Power rankings, track record and data pages:** league tables by Elo, the full
+  backtest, and data freshness for every league.
 
----
+The main interface is a React app (`web/`) served by a FastAPI backend. A Streamlit
+dashboard (`app.py`) shows the same data for quick exploration.
 
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         FootballIQ Pipeline                         │
-└─────────────────────────────────────────────────────────────────────┘
-
- User Input: home_team, away_team, match_date
-       │
-       ▼
- ┌─────────────┐    ┌──────────────────────────────────────┐
- │  Elo Lookup │    │  XGBClassifier (CalibratedClassifierCV)│
- │  elo_state  │    │  Features: EloDiff, FormDiff,         │
- │  .pkl       │    │  ShotDiff, OddHome/Draw/Away, …       │
- └──────┬──────┘    └──────────────────┬───────────────────┘
-        │ 40%                          │ 60%
-        └──────────────┬───────────────┘
-                       │  Weighted Blend
-                       ▼
-              ┌─────────────────┐
-              │ Blended Probs   │  home / draw / away
-              └────────┬────────┘
-                       │
-                       ▼
-              ┌──────────────────┐
-              │  src/scraper.py  │  LiveScore API (RapidAPI) form,
-              │  (API or CSV)    │  H2H fallback from Matches.csv
-              └────────┬─────────┘
-                      │
-                      ▼
-           ┌───────────────────────┐
-           │  src/rag_context.py   │  Structured natural-language
-           │  Context builder      │  context block
-           └──────────┬────────────┘
-                      │
-                      ▼
-           ┌──────────────────────────────────┐
-           │  src/llm_analyst.py              │
-           │  Claude claude-sonnet-4-20250514                 │
-           │  → structured JSON briefing      │
-           └──────────┬───────────────────────┘
-                      │
-            ┌─────────┴──────────┐
-            ▼                    ▼
-     ┌─────────────┐    ┌────────────────┐
-     │   app.py    │    │ src/tracking.py│
-     │  Streamlit  │    │  MLflow logger │
-     │  Dashboard  │    │  (mlflow.db)   │
-     └─────────────┘    └────────────────┘
-```
-
----
-
-## Project Structure
-
-```
-Football_Analytics_Dashboard/
-├── app.py                    # Streamlit dashboard
-├── train.py                  # XGB training + artefact export
-├── requirements.txt
-├── .env.example              # API key template
-├── Data/                     # Existing match CSVs
-│   ├── Matches.csv           # 230k+ historical matches
-│   └── EloRatings.csv        # Club Elo snapshots
-├── models/                   # Auto-created by train.py
-│   ├── xgb_model.pkl
-│   ├── elo_state.pkl
-│   ├── team_list.pkl
-│   └── feature_names.pkl
-├── src/
-│   ├── __init__.py
-│   ├── scraper.py
-│   ├── rag_context.py
-│   ├── llm_analyst.py
-│   ├── predict.py
-│   └── tracking.py
-├── FootballAnalytics.ipynb   # Original EDA & modelling notebook
-├── mlflow.db                 # MLflow experiment store
-└── mlruns/
-```
-
----
-
-## Quick Start
+## Run it
 
 ```bash
-# 1. Install
 pip install -r requirements.txt
-
-# 2. Set API key
-cp .env.example .env
-# Edit .env → add your ANTHROPIC_API_KEY
-
-# 3. Train the model (saves artefacts to models/)
-python train.py
-
-# 4. Launch dashboard
-streamlit run app.py
+cd web && npm install && npm run build && cd ..
+uvicorn api.main:app            # app at http://127.0.0.1:8000, API docs at /docs
 ```
 
----
+For frontend development, run `uvicorn api.main:app` and `cd web && npm run dev` together;
+Vite proxies `/api` to port 8000. For the Streamlit dashboard, run `streamlit run app.py`.
 
-## Module Reference
+The trained model and current data are committed, so this works straight after cloning.
+An `ANTHROPIC_API_KEY` in `.env` is only needed for the briefing.
 
-| Module | Purpose |
-|--------|---------|
-| `train.py` | Trains calibrated XGBClassifier; exports `models/*.pkl` |
-| `src/scraper.py` | LiveScore RapidAPI form scraper + Matches.csv H2H fallback |
-| `src/rag_context.py` | Builds structured natural-language LLM context |
-| `src/llm_analyst.py` | Claude claude-sonnet-4-20250514 wrapper → structured JSON |
-| `src/predict.py` | End-to-end pipeline orchestrator |
-| `src/tracking.py` | MLflow experiment logger |
-| `app.py` | Streamlit dashboard (charts, cards, expanders) |
+## How good is it?
 
----
+Everything below comes from `python train.py` (stored in `models/metrics.json`), scored
+on matches from **1 Jul 2023 to 27 Nov 2026** that the model never saw. The split is by
+date, and every input is computed from games played before kick-off. Lower is better
+for log loss, Brier and RPS (ranked probability score).
 
-## LLM Output Schema
+**Premier League, Serie A, La Liga, Ligue 1** (4,796 matches)
 
-```json
-{
-  "predicted_outcome":  "Home Win | Draw | Away Win",
-  "confidence":         "High | Medium | Low",
-  "key_factors":        ["factor1", "factor2"],
-  "risk_flags":         ["risk1"],
-  "reasoning_summary":  "2-3 sentence plain English.",
-  "elo_probability":    {"home": 0.48, "draw": 0.28, "away": 0.24}
-}
+| Forecast | Log loss | Brier | RPS | Accuracy |
+|---|---|---|---|---|
+| **FootballIQ** | **0.9805** | **0.5839** | **0.1984** | **53.0%** |
+| Elo only | 0.9853 | 0.5875 | 0.1997 | 52.3% |
+| Base rates | 1.0753 | 0.6507 | 0.2305 | 43.4% |
+| Bookmaker, margin removed | 0.9647 | 0.5735 | 0.1936 | 54.2% |
+
+**All 38 leagues** (41,515 matches): FootballIQ RPS 0.2094, Elo only 0.2106, base rates
+0.2283, bookmaker 0.2044. Goals model: over-2.5 Brier 0.2435 against 0.2496 for the base rate. The probabilities are well calibrated: when FootballIQ says
+60%, it happens close to 60% of the time.
+
+FootballIQ beats every statistical baseline but not the betting market, which also
+prices in team news and money flow. What helped and what didn't, each judged on the
+validation season before touching the test seasons:
+
+- **Helped:** decaying averages (half-life 6 games) of goals, shots and shots on target
+  both for *and against* each team. Top-4 RPS went from 0.1990 to 0.1984, closing about
+  11% of the gap to the bookmaker.
+- **Helped a little:** league context (recent home-win rate, draw rate, goals per game).
+- **Didn't help:** a model trained only on the four priority leagues, retuning Elo's
+  K-factor (20 was already best), and blending the model with market odds.
+
+### Picks, and what they are worth
+
+A pick is a result the market rates at least 60% likely (margin removed) and
+FootballIQ rates at least 55%. The rule was fixed before the test seasons were scored.
+
+| | Picks | Won | Return at best price | Return at average price |
+|---|---|---|---|---|
+| Premier League | 337 | 71.2% | −1.4% | −3.7% |
+| Serie A | 314 | 72.6% | +4.2% | +0.7% |
+| La Liga | 277 | 78.3% | +7.4% | +4.7% |
+| Ligue 1 | 217 | 71.0% | −0.2% | −2.9% |
+| **All four** | **1,145** | **73.3%** | **+2.5%** | **−0.3%** |
+
+The 95% range for the overall return at best price is −1.3% to +6.0%. It includes zero,
+so the picks have not been shown to beat the market: they are favourites that usually
+win and pay little. Betting every result where the model saw "value" against the
+market lost 10.9% to 14.0% on the test seasons, depending on the minimum edge, so the
+app does not recommend bets on model edges. None of this is betting advice.
+
+## Always up to date
+
+| What | When |
+|---|---|
+| Results, Elo, form, league context | The API and the Streamlit app pull new results from football-data.co.uk every two hours and rebuild ratings in memory |
+| Fixtures and odds for picks | Refetched hourly from football-data.co.uk/fixtures.csv |
+| Model retrain, backtest and data audit | `python -m src.pipeline` retrains only when new results exist. `.github/workflows/refresh.yml` runs it every 6 hours and commits the refreshed data and model |
+
+The model file holds weights only; team state is rebuilt from results, and a running
+server reloads the model automatically after a retrain.
+
+## Data
+
+[football-data.co.uk](https://www.football-data.co.uk): 251,113 matches across 38
+leagues, 2000 to 27 Nov 2026. `python -m src.data_audit` writes
+[`reports/data_audit.md`](reports/data_audit.md). The audit found and fixed these
+problems in the original dataset:
+
+- **Stale coverage.** It stopped in June 2025, and its 16 non-European leagues stopped
+  in December 2024. Every league is now current; Russia's source file stops in August
+  2026.
+- **Swapped dates.** 19,381 of 54,477 rows in the non-European leagues had day and
+  month swapped or otherwise did not match the source. That scrambles match order and
+  with it every rating, so those leagues are now loaded whole from the source.
+- **Clubs split in two.** 15 clubs appeared under two spellings ("Nottm Forest" and
+  "Nott'm Forest", "MGladbach" and "M'gladbach"). Names are now unified, with an alias
+  table for real renames such as "U.N.A.M.- Pumas" → "UNAM Pumas".
+- **A gap check.** The audit flags any European league with more than 120 days
+  between matches. It caught a bug in an earlier version of the updater that had
+  dropped six months of National League results.
+- **Stale third-party ratings.** The ClubElo columns stop in June 2025 and the ClubElo
+  API was unreachable, so the model uses its own Elo, replayed from every result.
+
+## How it works
+
+```
+football-data.co.uk ─► src/data_update.py   fetch, unify team names, fix dates, merge
+                              │
+                              ▼
+                       src/elo.py           Elo replayed from every result
+                       src/features.py      pre-match features: Elo, form, home/away form,
+                                            decaying goals/shots/shots-on-target for and
+                                            against, rest days, league rates
+                              │
+            ┌─────────────────┴──────────────────┐
+            ▼                                    ▼
+        train.py                           src/predict.py ─► src/bets.py (fixtures, picks)
+   time split, XGBoost win/draw/loss          │
+   + two Poisson goal models,                 ▼
+   calibration, baselines, backtests     api/main.py (FastAPI) ─► web/ (React)
+                                         app.py (Streamlit)
+                                         src/llm_analyst.py (Claude briefing)
 ```
 
-Confidence thresholds: **High** > 55% · **Medium** 40–55% · **Low** < 40%
+- **No leakage.** A test changes a match's score and checks that the match's own
+  features stay the same. Another checks that the features served for an upcoming
+  fixture equal the ones training would compute for it.
+- **The Claude briefing explains the numbers and doesn't produce them.** Claude
+  (`claude-opus-5-5` by default, override with `FOOTBALLIQ_LLM_MODEL`) receives only the
+  model's output, form and head-to-head, and returns a schema-validated briefing.
 
----
+## API
 
-## Blending Formula
+| Endpoint | |
+|---|---|
+| `GET /api/fixtures?leagues_csv=E0,I1,SP1,F1` | upcoming fixtures with model and market probabilities and picks |
+| `POST /api/predict` | full analysis for any two clubs; add `odds` to compare prices, `"llm": true` for the briefing |
+| `GET /api/rankings?league=E0` | Elo table |
+| `GET /api/elo-history?team=Arsenal` | rating history |
+| `GET /api/metrics` | backtest results |
+| `GET /api/status` | data freshness per league |
+| `POST /api/refresh` | fetch new results now |
 
-```
-blended = (XGB_prob × rf_weight + Elo_prob × elo_weight) / (rf_weight + elo_weight)
-```
-
-Default: **60% XGB / 40% Elo** — adjustable via slider in dashboard.
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| ML Model | XGBoost + Scikit-learn |
-| Elo | Custom logistic formula with draw adjustment |
-| LLM | Anthropic Claude claude-sonnet-4-20250514 |
-| Scraping | Requests (LiveScore RapidAPI) |
-| Dashboard | Streamlit + Plotly |
-| Tracking | MLflow (SQLite) |
-
----
-
-## View MLflow Experiments
+## Commands
 
 ```bash
-mlflow ui --backend-store-uri sqlite:///mlflow.db
+python -m src.pipeline        # update results; retrain and re-audit if there are new games
+python -m src.data_update     # update results only
+python -m src.data_audit      # data quality report
+python train.py               # retrain and backtest (~5 min)
+python -m pytest tests -q     # tests
 ```
+
+## Layout
+
+```
+api/            FastAPI app (serves web/dist when built)
+web/            React + TypeScript frontend (Vite)
+app.py          Streamlit dashboard
+train.py        training, calibration, baselines, backtests
+src/            data_update, data_audit, elo, features, predict, bets, markets,
+                metrics, leagues, pipeline, rag_context, llm_analyst, tracking
+tests/          leakage, train/serve parity, markets, picks, data merge, API
+reports/        data audit
+.github/        scheduled refresh and retrain
+FootballAnalytics.ipynb, Football_analytics_dashboard.twb   original EDA and Tableau work
+```
+
+Python, pandas, XGBoost, scikit-learn, SciPy, FastAPI, React, TypeScript, Vite,
+Streamlit, Plotly, Anthropic Claude API, MLflow (optional), pytest.

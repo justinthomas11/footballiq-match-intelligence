@@ -21,6 +21,8 @@ Thumbs.db
 mlruns/
 *.db
 
-# FootballIQ — model artefacts are committed for Streamlit Cloud deployment
-# models/*.pkl
+# FootballIQ — models/footballiq.joblib and models/metrics.json are committed for
+# Streamlit Cloud deployment; Data/Matches_update.csv is committed so a fresh clone
+# starts current (the app tops it up from football-data.co.uk at runtime).
+.pytest_cache/
 
