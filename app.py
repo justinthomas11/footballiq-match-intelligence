@@ -24,11 +24,11 @@ AUDIT = ROOT / "reports" / "data_audit.json"
 STALE_AFTER_DAYS = 1  # football-data.co.uk posts results the day after a match
 logging.basicConfig(level=logging.INFO)
 
-# Same identity as the React app (web/src/styles.css): pitch-green masthead, white paper, condensed
-# programme type, referee-yellow reserved for picks. Home/away/draw are the pair validated for a light surface.
-HOME, AWAY, DRAW = "#2a73c7", "#e76624", "#858d89"
-SURFACE, TEXT, MUTED, GRID = "#ffffff", "#15211b", "#4c5a53", "#e3e8e5"
-SEQ = [[0, "#eef1ef"], [1, "#0f3d2e"]]  # scoreline grid: one hue, light to dark (pitch green)
+# Floodlit night: a deep green-slate stadium around a lit, striped pitch. Condensed programme type and
+# referee-yellow (picks only) as in the React app. Home/away/draw are the pair validated for a dark surface.
+HOME, AWAY, DRAW = "#338ced", "#e76624", "#9c9c9c"
+SURFACE, TEXT, MUTED, GRID = "#14201b", "#eef3ef", "#b4c1ba", "#2a3b33"
+SEQ = [[0, "#1b2a24"], [1, "#4fd08c"]]  # scoreline grid: one hue, dark to floodlit green
 
 league_name = leagues.name
 
@@ -36,8 +36,8 @@ st.set_page_config(page_title="FootballIQ: match forecasts", page_icon="⚽", la
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap');
-:root { --pitch:#0f3d2e; --paper:#ffffff; --surface:#eef1ef; --rule:#d6ddd9; --ink:#15211b; --ink-2:#4c5a53;
-        --ink-3:#6f7c75; --card:#f2c230; --home:#2a73c7; --away:#e76624; --draw:#858d89; --win:#1f7a3d;
+:root { --pitch:#3fbf7f; --paper:#14201b; --surface:#1b2a24; --rule:#2c3d35; --ink:#eef3ef; --ink-2:#b4c1ba;
+        --ink-3:#8c9a93; --card:#f2c230; --home:#338ced; --away:#e76624; --draw:#9c9c9c; --win:#1f7a3d;
         --loss:#b8322a; --display:"Barlow Condensed","Arial Narrow",sans-serif; --body:"Barlow",system-ui,sans-serif; }
 .stApp { background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums; }
 .stApp p, .stApp li, .stApp label, .stApp input, .stMarkdown, .stCaption { font-family: var(--body); }
@@ -47,10 +47,10 @@ st.markdown("""
 /* masthead: wordmark and a referee's card; the pitch is kept for the match itself */
 .masthead { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; padding: 4px 0 14px;
             border-bottom: 4px solid var(--pitch); margin-bottom: 4px; }
-.masthead h1 { font: 700 52px/1 var(--display); margin: 0; padding: 0; color: var(--pitch); letter-spacing: -.5px;
+.masthead h1 { font: 700 52px/1 var(--display); margin: 0; padding: 0; color: var(--ink); letter-spacing: -.5px;
                display: flex; align-items: center; gap: 12px; }
 .masthead h1::before { content: ""; width: 20px; height: 28px; background: var(--card); border-radius: 2px;
-                       transform: rotate(-8deg); box-shadow: 1px 2px 0 rgba(0,0,0,.18); }
+                       transform: rotate(-8deg); box-shadow: 1px 2px 0 rgba(0,0,0,.45); }
 .masthead p { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 60ch; }
 
 /* tabs read like the programme's contents */
@@ -61,15 +61,16 @@ st.markdown("""
 .label { font: 700 22px/1.2 var(--display); color: var(--ink); margin: 1.4rem 0 .45rem; }
 .sub { font-size: 14px; color: var(--ink-2); }
 .nowrap { white-space: nowrap; }
-.card { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 18px; margin-bottom: 12px; }
-.card.pick { border-left: 6px solid var(--card); background: linear-gradient(90deg, #fdf6dc, var(--paper) 40%); }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 18px; margin-bottom: 12px; }
+.card.pick { border-left: 6px solid var(--card); background: linear-gradient(90deg, rgba(242,194,48,.13), var(--surface) 45%); }
 .pill { display: inline-block; padding: 2px 10px; border-radius: 3px; font-size: 14px; font-weight: 500;
         background: var(--surface); color: var(--ink); }
 
 /* the match: the forecast on a mown pitch, in the largest type on the page */
 .match { position: relative; overflow: hidden; color: #fff; border-radius: 8px; padding: 22px 30px 20px; margin: 12px 0 6px;
-  background: repeating-linear-gradient(90deg, #0f3d2e 0 9.09%, #154b37 9.09% 18.18%); }
-.chalk i { position: absolute; border: 2px solid rgba(255,255,255,.16); pointer-events: none; }
+  background: repeating-linear-gradient(90deg, #17603d 0 9.09%, #1b6c45 9.09% 18.18%);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.06), 0 18px 60px -20px rgba(79,208,140,.35); }
+.chalk i { position: absolute; border: 2px solid rgba(255,255,255,.2); pointer-events: none; }
 .chalk .half { left: 50%; top: -2px; bottom: -2px; width: 0; border-width: 0 0 0 2px; }
 .chalk .circle { left: 50%; top: 50%; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; }
 .chalk .box { top: 22%; bottom: 22%; width: 11%; }
@@ -103,7 +104,7 @@ st.markdown("""
 .form-row:last-child { border-bottom: none; }
 .badge { display: inline-block; width: 24px; height: 24px; border-radius: 3px; text-align: center;
          font: 700 14px/24px var(--display); margin-left: 3px; }
-.W { background: var(--win); color: #fff; } .D { background: #dfe4e1; color: var(--ink); } .L { background: var(--loss); color: #fff; }
+.W { background: var(--win); color: #fff; } .D { background: #3a4c44; color: var(--ink); } .L { background: var(--loss); color: #fff; }
 @media (max-width: 640px) { .masthead h1 { font-size: 40px; } .match { padding: 18px 16px; } .chalk .box { display: none; } }
 </style>""", unsafe_allow_html=True)
 
@@ -146,7 +147,7 @@ def base_layout(fig: go.Figure, height: int, **kw) -> go.Figure:
 
 
 # brighter steps of the home/away/draw hues for the dark pitch panel
-ON_PITCH = {"home": "#6fb0ff", "draw": "#c4ccc8", "away": "#ff9a5c"}
+ON_PITCH = {"home": "#8cc4ff", "draw": "#d5dcd8", "away": "#ffad75"}
 
 
 def scoreboard(p: dict, home: str, away: str, meta: str, verdict: str) -> str:
@@ -169,11 +170,11 @@ def score_heatmap(M: list, home: str, away: str) -> go.Figure:
         z=M, x=[str(i) for i in range(M.shape[1])], y=[str(i) for i in range(M.shape[0])],
         colorscale=SEQ, showscale=False, xgap=2, ygap=2,
         hovertemplate=f"{home} %{{y}} – %{{x}} {away}: %{{z:.1f}}%<extra></extra>"))
-    dark = M.max() * 0.5  # cells above this are dark enough for white text
+    bright = M.max() * 0.5  # cells above this are bright enough for dark text
     for i in range(M.shape[0]):
         for j in range(M.shape[1]):
             fig.add_annotation(x=str(j), y=str(i), text=f"{M[i, j]:.1f}%", showarrow=False,
-                               font=dict(size=11, color="#ffffff" if M[i, j] > dark else TEXT))
+                               font=dict(size=11, color="#0d1a14" if M[i, j] > bright else TEXT))
     base_layout(fig, 330)
     fig.update_xaxes(title=f"{away} goals", side="top", dtick=1)
     fig.update_yaxes(title=f"{home} goals", autorange="reversed", dtick=1)
