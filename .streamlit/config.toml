@@ -1,9 +1,13 @@
 [theme]
-base = "dark"
-primaryColor = "#338ced"
-backgroundColor = "#111111"
-secondaryBackgroundColor = "#191919"
-textColor = "#efefef"
+base = "light"
+primaryColor = "#0f3d2e"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eef1ef"
+textColor = "#15211b"
+borderColor = "#d6ddd9"
+baseRadius = "6px"
+font = "Barlow:https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap"
+headingFont = "Barlow Condensed:https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap"
 
 [browser]
 gatherUsageStats = false

@@ -24,35 +24,74 @@ AUDIT = ROOT / "reports" / "data_audit.json"
 STALE_AFTER_DAYS = 1  # football-data.co.uk posts results the day after a match
 logging.basicConfig(level=logging.INFO)
 
-# Colours: validated categorical pair on the dark surface (dataviz validator, CVD dE 27.5)
-HOME, AWAY, DRAW = "#338ced", "#e76624", "#9c9c9c"
-SURFACE, TEXT, MUTED, GRID = "#191919", "#efefef", "#9c9c9c", "#2a2a2a"
-SEQ = [[0, "#1757ac"], [1, "#cce3fd"]]  # sequential blue, darkest step allowed on dark
+# Same identity as the React app (web/src/styles.css): pitch-green masthead, white paper, condensed
+# programme type, referee-yellow reserved for picks. Home/away/draw are the pair validated for a light surface.
+HOME, AWAY, DRAW = "#2a73c7", "#e76624", "#858d89"
+SURFACE, TEXT, MUTED, GRID = "#ffffff", "#15211b", "#4c5a53", "#e3e8e5"
+SEQ = [[0, "#eef1ef"], [1, "#0f3d2e"]]  # scoreline grid: one hue, light to dark (pitch green)
 
 league_name = leagues.name
 
-st.set_page_config(page_title="FootballIQ — Match Intelligence", page_icon="⚽", layout="wide")
-st.markdown(f"""
+st.set_page_config(page_title="FootballIQ: match forecasts", page_icon="⚽", layout="wide")
+st.markdown("""
 <style>
-.stApp {{ background: #111111; color: {TEXT}; }}
-#MainMenu, footer {{ visibility: hidden; }}
-.block-container {{ padding-top: 1.6rem; max-width: 1280px; }}
-.hero h1 {{ font-size: 2.1rem; font-weight: 800; margin: 0; letter-spacing: -0.5px; }}
-.hero p {{ color: {MUTED}; margin: 0.2rem 0 0; font-size: 0.92rem; }}
-.card {{ background: {SURFACE}; border: 1px solid {GRID}; border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1rem; }}
-.stat {{ min-height: 128px; }}
-.form-row {{ display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.35rem 0;
-             border-bottom: 1px solid {GRID}; }}
-.form-row:last-child {{ border-bottom: none; }}
-.nowrap {{ white-space: nowrap; }}
-.label {{ font-size: 0.7rem; letter-spacing: 1.1px; text-transform: uppercase; color: {MUTED}; margin-bottom: 0.35rem; }}
-.big {{ font-size: 1.7rem; font-weight: 700; }}
-.sub {{ font-size: 0.78rem; color: {MUTED}; }}
-.badge {{ display:inline-block; width:26px; height:26px; line-height:26px; border-radius:6px; text-align:center;
-          font-size:0.74rem; font-weight:700; margin-right:3px; }}
-.W {{ background:#0f3d1a; color:#7ee08f; }} .D {{ background:#2e2e2e; color:#cfcfcf; }} .L {{ background:#4a1a1a; color:#ff9b9b; }}
-.pill {{ display:inline-block; padding:0.2rem 0.75rem; border-radius:999px; font-size:0.8rem; font-weight:600;
-         border:1px solid {GRID}; background:#222; }}
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap');
+:root { --pitch:#0f3d2e; --paper:#ffffff; --surface:#eef1ef; --rule:#d6ddd9; --ink:#15211b; --ink-2:#4c5a53;
+        --ink-3:#6f7c75; --card:#f2c230; --home:#2a73c7; --away:#e76624; --draw:#858d89; --win:#1f7a3d;
+        --loss:#b8322a; --display:"Barlow Condensed","Arial Narrow",sans-serif; --body:"Barlow",system-ui,sans-serif; }
+.stApp { background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums; }
+.stApp p, .stApp li, .stApp label, .stApp input, .stMarkdown, .stCaption { font-family: var(--body); }
+#MainMenu, footer { visibility: hidden; }
+.block-container { padding-top: 3.2rem; max-width: 1180px; }
+
+/* masthead: the pitch, halfway line and centre circle in chalk */
+.masthead { background: var(--pitch); color: #fff; border-radius: 6px; padding: 26px 28px 24px; margin-bottom: 6px;
+  background-image:
+    radial-gradient(circle at 80% 50%, transparent 58px, rgba(255,255,255,.14) 59px, rgba(255,255,255,.14) 60px, transparent 61px),
+    linear-gradient(90deg, transparent calc(80% - 1px), rgba(255,255,255,.14) calc(80% - 1px), rgba(255,255,255,.14) 80%, transparent 80%); }
+.masthead h1 { font: 700 46px/1 var(--display); margin: 0; padding: 0; color: #fff; letter-spacing: .2px; }
+.masthead p { margin: 8px 0 0; color: rgba(255,255,255,.78); font-size: 16px; max-width: 62ch; }
+
+/* tabs read like the programme's contents */
+.stTabs [data-baseweb="tab"] p { font: 600 19px/1 var(--display); }
+.stTabs [aria-selected="true"] p { color: var(--ink); }
+
+.label { font: 700 22px/1.2 var(--display); color: var(--ink); margin: 1.4rem 0 .45rem; }
+.sub { font-size: 14px; color: var(--ink-2); }
+.nowrap { white-space: nowrap; }
+.card { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 18px; margin-bottom: 12px; }
+.card.pick { border-left: 6px solid var(--card); }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 3px; font-size: 14px; font-weight: 500;
+        background: var(--surface); color: var(--ink); }
+
+/* scoreboard: the forecast in the largest type on the page */
+.board { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; margin: 10px 0 8px; }
+.board .team { font: 600 20px/1.1 var(--display); color: var(--ink-2); display: flex; align-items: center; gap: 8px; }
+.board .pct { font: 700 64px/1 var(--display); color: var(--ink); }
+.board .mid { text-align: center; } .board .mid .team { justify-content: center; }
+.board .right { text-align: right; } .board .right .team { justify-content: flex-end; }
+.sw { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.tug { display: flex; height: 12px; gap: 2px; border-radius: 2px; overflow: hidden; margin-bottom: 6px; }
+.tug span { display: block; }
+.verdict { font-size: 15px; color: var(--ink-2); margin: 6px 0 4px; }
+.verdict b { color: var(--ink); }
+
+/* figures strip: ruled columns instead of a row of cards */
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-top: 1px solid var(--rule);
+         border-bottom: 1px solid var(--rule); margin: 14px 0 4px; }
+.strip > div { padding: 12px 16px 12px 0; }
+.strip > div + div { border-left: 1px solid var(--rule); padding-left: 16px; }
+.strip .k { font-size: 14px; color: var(--ink-2); }
+.strip .v { font: 700 30px/1.15 var(--display); color: var(--ink); }
+.strip .s { font-size: 13px; color: var(--ink-3); }
+
+.form-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0;
+            border-bottom: 1px solid var(--rule); }
+.form-row:last-child { border-bottom: none; }
+.badge { display: inline-block; width: 24px; height: 24px; border-radius: 3px; text-align: center;
+         font: 700 14px/24px var(--display); margin-left: 3px; }
+.W { background: var(--win); color: #fff; } .D { background: #dfe4e1; color: var(--ink); } .L { background: var(--loss); color: #fff; }
+@media (max-width: 640px) { .board .pct { font-size: 44px; } .masthead h1 { font-size: 38px; } }
 </style>""", unsafe_allow_html=True)
 
 
@@ -87,25 +126,22 @@ def load_json(path: Path):
 def base_layout(fig: go.Figure, height: int, **kw) -> go.Figure:
     kw.setdefault("margin", dict(l=10, r=10, t=30, b=10))
     fig.update_layout(height=height, paper_bgcolor=SURFACE, plot_bgcolor=SURFACE,
-                      font=dict(color=TEXT, size=12), **kw)
+                      font=dict(color=TEXT, size=13, family="Barlow, system-ui, sans-serif"), **kw)
     fig.update_xaxes(gridcolor=GRID, zerolinecolor=GRID, linecolor=GRID)
     fig.update_yaxes(gridcolor=GRID, zerolinecolor=GRID, linecolor=GRID)
     return fig
 
 
-def prob_bar(p: dict, home: str, away: str) -> go.Figure:
-    """One stacked 100% bar: home | draw | away, each segment labelled."""
-    fig = go.Figure()
-    for key, name, colour in (("home", home, HOME), ("draw", "Draw", DRAW), ("away", away, AWAY)):
-        fig.add_bar(x=[p[key] * 100], y=[""], orientation="h", name=name,
-                    marker=dict(color=colour, line=dict(color=SURFACE, width=2)),
-                    text=f"{name}  {p[key]:.0%}", textposition="inside", insidetextanchor="middle",
-                    textfont=dict(color="#111111", size=13),
-                    hovertemplate=f"{name}: %{{x:.1f}}%<extra></extra>")
-    base_layout(fig, 110, barmode="stack", showlegend=False, margin=dict(l=0, r=0, t=0, b=0))
-    fig.update_xaxes(visible=False, range=[0, 100])
-    fig.update_yaxes(visible=False)
-    return fig
+def scoreboard(p: dict, home: str, away: str) -> str:
+    """The 1X2 forecast as a scoreboard, with a home | draw | away bar under it."""
+    def side(cls, colour, name, v):
+        return (f"<div class='{cls}'><div class='team'><span class='sw' style='background:{colour}'></span>"
+                f"{escape(name)}</div><div class='pct'>{v:.0%}</div></div>")
+    bar = "".join(f"<span style='flex:{p[k]:.4f};background:{c}'></span>"
+                  for k, c in (("home", HOME), ("draw", DRAW), ("away", AWAY)))
+    label = f"{home} {p['home']:.0%}, draw {p['draw']:.0%}, {away} {p['away']:.0%}"
+    return (f"<div class='board'>{side('', HOME, home, p['home'])}{side('mid', DRAW, 'Draw', p['draw'])}"
+            f"{side('right', AWAY, away, p['away'])}</div><div class='tug' role='img' aria-label='{escape(label)}'>{bar}</div>")
 
 
 def score_heatmap(M: list, home: str, away: str) -> go.Figure:
@@ -114,14 +150,14 @@ def score_heatmap(M: list, home: str, away: str) -> go.Figure:
         z=M, x=[str(i) for i in range(M.shape[1])], y=[str(i) for i in range(M.shape[0])],
         colorscale=SEQ, showscale=False, xgap=2, ygap=2,
         hovertemplate=f"{home} %{{y}} – %{{x}} {away}: %{{z:.1f}}%<extra></extra>"))
-    light = M.max() * 0.55  # cells above this are pale enough for dark text
+    dark = M.max() * 0.5  # cells above this are dark enough for white text
     for i in range(M.shape[0]):
         for j in range(M.shape[1]):
             fig.add_annotation(x=str(j), y=str(i), text=f"{M[i, j]:.1f}%", showarrow=False,
-                               font=dict(size=11, color="#111111" if M[i, j] > light else "#ffffff"))
+                               font=dict(size=11, color="#ffffff" if M[i, j] > dark else TEXT))
     base_layout(fig, 330)
-    fig.update_xaxes(title=f"{away} goals", side="top")
-    fig.update_yaxes(title=f"{home} goals", autorange="reversed")
+    fig.update_xaxes(title=f"{away} goals", side="top", dtick=1)
+    fig.update_yaxes(title=f"{home} goals", autorange="reversed", dtick=1)
     return fig
 
 
@@ -145,9 +181,10 @@ def form_html(rows: list) -> str:
                    f"({r['venue']}, {r['date']})'>{r['result']}</span>" for r in rows) + "</span>"
 
 
-def stat_card(label: str, value: str, sub: str = "", size: str = "1.7rem") -> str:
-    return (f"<div class='card stat'><div class='label'>{label}</div><div class='big' style='font-size:{size}'>{value}</div>"
-            f"<div class='sub'>{sub}</div></div>")
+def strip(items: list[tuple[str, str, str]]) -> str:
+    """Key figures in ruled columns: (label, value, note)."""
+    return "<div class='strip'>" + "".join(f"<div><div class='k'>{k}</div><div class='v'>{v}</div><div class='s'>{n}</div></div>"
+                                           for k, v, n in items) + "</div>"
 
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
@@ -194,9 +231,12 @@ def match_date_picker(home: str, away: str) -> date:
 
 def pick_record_html(rec: dict) -> str:
     bp, ap = rec["best_price"], rec["average_price"]
-    return (f"<b>{rec['bets']:,}</b> picks · hit rate <b>{rec['hit_rate']:.1%}</b> · ROI at best price "
-            f"<b>{bp['roi']:+.1%}</b> (95% CI {bp['roi_95ci'][0]:+.1%} to {bp['roi_95ci'][1]:+.1%}) · "
-            f"at average price {ap['roi']:+.1%} (CI {ap['roi_95ci'][0]:+.1%} to {ap['roi_95ci'][1]:+.1%})")
+    return strip([
+        ("Picks", f"{rec['bets']:,}", "outcomes that met the rule"),
+        ("Won", f"{rec['hit_rate']:.1%}", "of those picks"),
+        ("Return at best price", f"{bp['roi']:+.1%}", f"95% range {bp['roi_95ci'][0]:+.1%} to {bp['roi_95ci'][1]:+.1%}"),
+        ("Return at average price", f"{ap['roi']:+.1%}", f"95% range {ap['roi_95ci'][0]:+.1%} to {ap['roi_95ci'][1]:+.1%}"),
+    ])
 
 
 def bets_tab(state):
@@ -216,23 +256,23 @@ def bets_tab(state):
 
     picks = b[b.pick].sort_values("market_prob", ascending=False)
     n_fix = b[["home", "away"]].drop_duplicates().shape[0]
-    st.markdown(f"<div class='label'>High-confidence picks · {len(picks)} across {n_fix} upcoming fixtures</div>",
+    st.markdown(f"<div class='label'>{len(picks)} high-confidence picks from {n_fix} upcoming fixtures</div>",
                 unsafe_allow_html=True)
     st.caption(f"A pick is an outcome that both the betting market (at least {bets.MARKET_MIN:.0%}, margin removed) "
                f"and FootballIQ (at least {bets.MODEL_MIN:.0%}) rate as a strong favourite.")
     if rec:
-        st.markdown(f"<div class='card'><div class='label'>Backtest of this rule · top-4 leagues, "
+        st.markdown(f"<div class='card'><div class='sub'>How this rule did in the top-4 leagues, "
                     f"{m['split']['test']['from']} to {m['split']['test']['to']}</div>{pick_record_html(rec)}</div>",
                     unsafe_allow_html=True)
     if picks.empty:
         st.info("No outcome meets the pick rule this round.")
     for r in picks.itertuples():
         win = "" if r.outcome == "draw" else " to win"
-        st.markdown(f"""<div class='card' style='padding:0.8rem 1.1rem'>
-        <div class='sub'>{league_name(r.league)} · {r.date:%a %d %b} {r.time or ''}</div>
+        st.markdown(f"""<div class='card pick'>
+        <div class='sub'>{league_name(r.league)}, {r.date:%a %d %b} {r.time or ''}</div>
         <div style='display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap'>
-          <div><span style='font-size:1.15rem;font-weight:700'>{escape(r.selection)}{win}</span>
-               <span class='sub'> · {escape(r.home)} v {escape(r.away)}</span></div>
+          <div><span style='font:700 24px/1.1 var(--display)'>{escape(r.selection)}{win}</span>
+               <span class='sub'>&nbsp; {escape(r.home)} v {escape(r.away)}</span></div>
           <div class='nowrap'><span class='pill'>Model {r.model_prob:.0%}</span> <span class='pill'>Market {r.market_prob:.0%}</span>
                <span class='pill'>Best odds {r.best_odds:.2f}</span> <span class='pill'>Fair {1 / r.model_prob:.2f}</span></div>
         </div></div>""", unsafe_allow_html=True)
@@ -299,21 +339,21 @@ def predictor_tab(state):
         st.warning(w, icon="⚠️")
 
     p, xg, gm = r["probabilities"], r["expected_goals"], r["goal_markets"]
-    st.markdown(f"<div class='label'>Outcome probabilities · data through {r['data_through']}</div>", unsafe_allow_html=True)
-    st.plotly_chart(prob_bar(p, home, away), width="stretch", config={"displayModeBar": False})
-
-    k = st.columns(5)
-    k[0].markdown(stat_card("Prediction", r["predicted_outcome"], f"<span class='pill'>{r['confidence']} confidence</span>"), unsafe_allow_html=True)
-    k[1].markdown(stat_card("Expected goals", f"{xg['home']:.2f} – {xg['away']:.2f}", f"{escape(home)} – {escape(away)}"), unsafe_allow_html=True)
-    k[2].markdown(stat_card("Over 2.5 goals", f"{gm['over_2_5']:.0%}", f"Over 1.5 {gm['over_1_5']:.0%} · Over 3.5 {gm['over_3_5']:.0%}"), unsafe_allow_html=True)
-    k[3].markdown(stat_card("Both teams score", f"{gm['btts']:.0%}", f"Clean sheet: {escape(home)} {gm['home_clean_sheet']:.0%} · {escape(away)} {gm['away_clean_sheet']:.0%}"), unsafe_allow_html=True)
+    st.markdown(scoreboard(p, home, away), unsafe_allow_html=True)
+    st.markdown(f"<div class='verdict'>Most likely: <b>{r['predicted_outcome'].lower()}</b>, "
+                f"{r['confidence'].lower()} confidence. Results through {r['data_through']}.</div>", unsafe_allow_html=True)
     fo = r["fair_odds"]
-    k[4].markdown(stat_card("Fair odds · 1 / X / 2", f"{fo['home']:.2f} · {fo['draw']:.2f} · {fo['away']:.2f}",
-                            "odds with no bookmaker margin", size="1.25rem"), unsafe_allow_html=True)
+    st.markdown(strip([
+        ("Expected goals", f"{xg['home']:.1f} – {xg['away']:.1f}", f"{escape(home)} v {escape(away)}"),
+        ("Over 2.5 goals", f"{gm['over_2_5']:.0%}", f"over 1.5 {gm['over_1_5']:.0%}, over 3.5 {gm['over_3_5']:.0%}"),
+        ("Both teams score", f"{gm['btts']:.0%}", f"clean sheet {escape(home)} {gm['home_clean_sheet']:.0%}, "
+                                                  f"{escape(away)} {gm['away_clean_sheet']:.0%}"),
+        ("Fair odds", f"{fo['home']:.2f} / {fo['draw']:.2f} / {fo['away']:.2f}", "home / draw / away, no margin"),
+    ]), unsafe_allow_html=True)
 
     if "market" in r:
         mk = r["market"]
-        st.markdown(f"<div class='label'>Value vs bookmaker · overround {mk['overround']:.1%}</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='label'>Against the bookmaker</div><div class='sub'>Bookmaker margin {mk['overround']:.1%}</div>", unsafe_allow_html=True)
         names = {"home": home, "draw": "Draw", "away": away}
         st.dataframe(pd.DataFrame([{
             "Outcome": names[v["outcome"]], "Odds": v["odds"], "Market prob": mk["implied"][v["outcome"]],
@@ -327,18 +367,19 @@ def predictor_tab(state):
     with left:
         st.markdown("<div class='label'>Scoreline probabilities</div>", unsafe_allow_html=True)
         st.plotly_chart(score_heatmap(r["score_matrix"], home, away), width="stretch", config={"displayModeBar": False})
-        st.caption("Most likely: " + " · ".join(f"{s['score']} ({s['prob']:.0%})" for s in gm["top_scores"][:4]))
+        st.caption("Most likely: " + ", ".join(f"{s['score']} ({s['prob']:.0%})" for s in gm["top_scores"][:4]))
     with right:
-        st.markdown("<div class='label'>Elo, last 3 years</div>", unsafe_allow_html=True)
+        st.markdown("<div class='label'>Elo over the last three years</div>", unsafe_allow_html=True)
         st.plotly_chart(elo_chart(state, home, away), width="stretch", config={"displayModeBar": False})
         f, h2h = r["form"], r["head_to_head"]
-        st.markdown(f"""<div class='card'><div class='label'>Form (oldest → newest, hover for scores)</div>
-        <div class='form-row'><span class='sub'>{escape(home)} · all games</span>{form_html(f['home_overall'])}</div>
-        <div class='form-row'><span class='sub'>{escape(home)} · at home</span>{form_html(f['home_at_home'])}</div>
-        <div class='form-row'><span class='sub'>{escape(away)} · all games</span>{form_html(f['away_overall'])}</div>
-        <div class='form-row'><span class='sub'>{escape(away)} · away</span>{form_html(f['away_away'])}</div>
-        <div class='label' style='margin-top:0.8rem'>Head to head · {h2h['played']} meetings</div>
-        <div class='sub'>{escape(home)} {h2h['home_team_wins']} · Draws {h2h['draws']} · {escape(away)} {h2h['away_team_wins']}<br>
+        st.markdown(f"""<div class='label'>Form</div><div class='sub'>Oldest to newest. Hover a result for the score.</div><div class='card'>
+        <div class='form-row'><span class='sub'>{escape(home)}, all games</span>{form_html(f['home_overall'])}</div>
+        <div class='form-row'><span class='sub'>{escape(home)} at home</span>{form_html(f['home_at_home'])}</div>
+        <div class='form-row'><span class='sub'>{escape(away)}, all games</span>{form_html(f['away_overall'])}</div>
+        <div class='form-row'><span class='sub'>{escape(away)} away</span>{form_html(f['away_away'])}</div>
+        </div><div class='label'>Head to head</div><div class='card'>
+        <div><b>{escape(home)} {h2h['home_team_wins']}</b>, draws {h2h['draws']}, <b>{escape(away)} {h2h['away_team_wins']}</b>
+        <span class='sub'>over {h2h['played']} meetings</span></div><div class='sub' style='margin-top:6px'>
         {'<br>'.join(escape(f"{m['date']}  {m['fixture']}") for m in reversed(h2h['recent']))}</div></div>""",
                     unsafe_allow_html=True)
 
@@ -347,11 +388,11 @@ def predictor_tab(state):
         if "error" in llm:
             st.info(llm["error"])
         else:
-            st.markdown(f"""<div class='card'><div class='label'>AI briefing · {escape(llm.get('model', ''))}</div>
+            st.markdown(f"""<div class='label'>AI briefing</div><div class='card'><div class='sub'>Written by {escape(llm.get('model', ''))} from the numbers above</div>
             <div style='font-size:1.15rem;font-weight:700;margin-bottom:0.4rem'>{escape(llm['headline'])}</div>
-            <p style='color:#cfcfcf'>{escape(llm['summary'])}</p>
-            <div class='label'>Key factors</div><ul>{''.join(f'<li>{escape(x)}</li>' for x in llm['key_factors'])}</ul>
-            <div class='label'>Risks</div><ul>{''.join(f'<li>{escape(x)}</li>' for x in llm['risk_flags'])}</ul>
+            <p style='color:var(--ink-2)'>{escape(llm['summary'])}</p>
+            <b>Key factors</b><ul>{''.join(f'<li>{escape(x)}</li>' for x in llm['key_factors'])}</ul>
+            <b>Risks</b><ul>{''.join(f'<li>{escape(x)}</li>' for x in llm['risk_flags'])}</ul>
             <div class='sub'>{escape(llm['market_angle'])}</div></div>""", unsafe_allow_html=True)
 
     with st.expander("Model inputs and raw output"):
@@ -473,15 +514,15 @@ def performance_tab():
 
 def health_tab(state, info):
     s = state.snapshot
-    c = st.columns(4)
-    c[0].markdown(stat_card("Results through", str(state.data_end.date()), f"loaded {info['loaded_at']}"), unsafe_allow_html=True)
-    c[1].markdown(stat_card("Matches", f"{len(state.matches):,}", f"{state.matches.Division.nunique()} leagues"), unsafe_allow_html=True)
-    c[2].markdown(stat_card("Active teams", f"{len(active_teams(state)):,}", f"of {len(s):,} ever covered"), unsafe_allow_html=True)
     status = {True: (f"+{info['added']:,} matches", "fetched from football-data.co.uk"),
               False: ("Offline", "football-data.co.uk unreachable, using local data"),
               None: ("Up to date", f"local data is under {STALE_AFTER_DAYS + 1} days old")}[info["online"]]
-    c[3].markdown(stat_card("Live update", *status), unsafe_allow_html=True)
-    if st.button("🔄 Refresh live data now"):
+    st.markdown(strip([
+        ("Results through", str(state.data_end.date()), f"loaded {info['loaded_at']}"),
+        ("Matches", f"{len(state.matches):,}", f"{state.matches.Division.nunique()} leagues"),
+        ("Active teams", f"{len(active_teams(state)):,}", f"of {len(s):,} ever covered"),
+        ("Live update", *status)]), unsafe_allow_html=True)
+    if st.button("Refresh live data now"):
         get_state.clear()
         st.rerun()
 
@@ -502,8 +543,8 @@ def health_tab(state, info):
 
 
 def main():
-    st.markdown("<div class='hero'><h1>FootballIQ</h1><p>Premier League · Serie A · La Liga · Ligue 1, plus 34 more "
-                "leagues: leak-free probabilities, goal markets and high-confidence picks from live results</p></div>",
+    st.markdown("<div class='masthead'><h1>FootballIQ</h1><p>Match forecasts for the Premier League, Serie A, "
+                "La Liga and Ligue 1, plus 34 more leagues, rebuilt from every result as it comes in.</p></div>",
                 unsafe_allow_html=True)
     try:
         load_bundle()
