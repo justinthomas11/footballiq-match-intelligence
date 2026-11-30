@@ -42,18 +42,29 @@ for log loss, Brier and RPS (ranked probability score).
 
 | Forecast | Log loss | Brier | RPS | Accuracy |
 |---|---|---|---|---|
-| **FootballIQ** | **0.9789** | **0.5829** | **0.1980** | **52.9%** |
+| **FootballIQ** | **0.9706** | **0.5772** | **0.1952** | **53.7%** |
 | Elo only | 0.9853 | 0.5875 | 0.1997 | 52.3% |
 | Base rates | 1.0753 | 0.6507 | 0.2305 | 43.4% |
 | Bookmaker, margin removed | 0.9647 | 0.5735 | 0.1936 | 54.2% |
 
-**All 38 leagues** (41,515 matches): FootballIQ RPS 0.2093, Elo only 0.2106, base rates
+**All 38 leagues** (41,515 matches): FootballIQ RPS 0.2068, Elo only 0.2106, base rates
 0.2283, bookmaker 0.2044. Goals model: over-2.5 Brier 0.2435 against 0.2496 for the base rate. The probabilities are well calibrated: when FootballIQ says
 60%, it happens close to 60% of the time.
 
 FootballIQ beats every statistical baseline but not the betting market, which also
-prices in team news and money flow. What helped and what didn't, each judged on the
-validation season before touching the test seasons:
+prices in team news and money flow. The gap is now small: 0.0016 RPS, down from 0.0044
+before the market ratings below. What helped and what didn't, each judged on the
+validation season or a walk-forward check before touching the test seasons:
+
+- **Helped most: market ratings.** Two team ratings built from the odds of each club's
+  *earlier* matches, never the match being predicted: an Elo that moves toward what the
+  odds expected instead of toward the result, and a goal-supremacy rating fitted to the
+  Asian handicap line. Odds react to injuries, suspensions, rotation and manager changes
+  long before results do, so these ratings carry team news the model has no other way
+  to see. Top-4 RPS went from 0.1980 to 0.1952 (95% range of the gain 0.0019 to 0.0037),
+  closing about 64% of the remaining gap to the bookmaker, and it improved forecasts in
+  all five seasons of a walk-forward check (2019/20 to 2025/26). The update speed was
+  tuned on those checks: faster than the chosen setting got worse again.
 
 - **Helped:** decaying averages (half-life 6 games) of goals, shots and shots on target
   both for *and against* each team. Top-4 RPS went from 0.1990 to 0.1984, closing about
@@ -64,7 +75,24 @@ validation season before touching the test seasons:
   last-two-seasons head-to-head windows were tested and helped less.
 - **Helped a little:** league context (recent home-win rate, draw rate, goals per game).
 - **Didn't help:** a model trained only on the four priority leagues, retuning Elo's
-  K-factor (20 was already best), and blending the model with market odds.
+  K-factor (20 was already best), blending the model with market odds, and red cards in
+  a team's previous match as a stand-in for suspensions.
+
+### When the model and the market disagree
+
+On the top-4 test matches, the bigger the gap between FootballIQ and the bookmaker, the
+more often the bookmaker was right (`disagreement_top4` in `models/metrics.json`):
+
+| Largest gap on any outcome | Matches | RPS FootballIQ | RPS bookmaker |
+|---|---|---|---|
+| under 5 points | 3,412 | 0.1944 | 0.1943 |
+| 5 to 10 points | 1,172 | 0.1908 | 0.1887 |
+| 10 to 15 points | 167 | 0.2212 | 0.1981 |
+| over 15 points | 45 | 0.2719 | 0.2452 |
+
+Below 5 points the two are level. Above 10, the market knows something the model
+doesn't, usually team news. The match predictor fills in the market's odds when the
+fixture is listed and shows a warning when the gap is over 10 points.
 
 ### Player availability: tested, not live yet
 
@@ -87,23 +115,23 @@ FootballIQ rates at least 55%. The rule was fixed before the test seasons were s
 
 | | Picks | Won | Return at best price | Return at average price |
 |---|---|---|---|---|
-| Premier League | 336 | 72.0% | −0.2% | −2.5% |
-| Serie A | 317 | 72.9% | +4.6% | +1.2% |
-| La Liga | 275 | 78.5% | +7.6% | +5.0% |
-| Ligue 1 | 224 | 69.2% | −2.7% | −5.4% |
-| **All four** | **1,152** | **73.3%** | **+2.5%** | **−0.3%** |
+| Premier League | 355 | 71.8% | −0.1% | −2.5% |
+| Serie A | 326 | 73.0% | +5.0% | +1.6% |
+| La Liga | 277 | 79.4% | +9.2% | +6.5% |
+| Ligue 1 | 233 | 70.8% | +0.2% | −2.6% |
+| **All four** | **1,191** | **73.7%** | **+3.5%** | **+0.7%** |
 
-The 95% range for the overall return at best price is −1.2% to +6.1%. It includes zero,
+The 95% range for the overall return at best price is −0.1% to +7.1%. It includes zero,
 so the picks have not been shown to beat the market: they are favourites that usually
 win and pay little. Betting every result where the model saw "value" against the
-market lost 10.7% to 12.8% on the test seasons, depending on the minimum edge, so the
+market lost 9.3% to 12.3% on the test seasons, depending on the minimum edge, so the
 app does not recommend bets on model edges. None of this is betting advice.
 
 ## Always up to date
 
 | What | When |
 |---|---|
-| Results, Elo, form, league context | The API and the Streamlit app pull new results from football-data.co.uk every two hours and rebuild ratings in memory |
+| Results, Elo, market ratings, form, league context | The API and the Streamlit app pull new results from football-data.co.uk every two hours and rebuild ratings in memory |
 | Fixtures and odds for picks | Refetched hourly from football-data.co.uk/fixtures.csv |
 | Match dates in the predictor | Season schedules for the four priority leagues from fixturedownload.com, refetched every 6 hours, fill in the date of the next meeting |
 | Model retrain, backtest and data audit | `python -m src.pipeline` retrains only when new results exist. `.github/workflows/refresh.yml` runs it every 6 hours and commits the refreshed data and model |
@@ -139,7 +167,8 @@ problems in the original dataset:
 football-data.co.uk ─► src/data_update.py   fetch, unify team names, fix dates, merge
                               │
                               ▼
-                       src/elo.py           Elo replayed from every result
+                       src/elo.py           Elo replayed from every result, plus market
+                                            ratings replayed from earlier matches' odds
                        src/features.py      pre-match features: Elo, form, home/away form,
                                             decaying goals/shots/shots-on-target for and
                                             against, rest days, league rates, head-to-head

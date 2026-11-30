@@ -167,6 +167,15 @@ def main():
              "by_season": {f"{s}/{(s + 1) % 100:02d}": backtest_picks(Pm4[season == s], sub4[season == s])
                            for s in sorted(set(season))}}
 
+    # Who is right when the model and the market disagree? (drives the warning in src/predict.py)
+    gap = np.abs(Pm4 - P_book[top4]).max(axis=1)
+    disagreement = []
+    for lo, hi in ((0, .05), (.05, .10), (.10, .15), (.15, 1.0)):
+        m = (gap >= lo) & (gap < hi)
+        disagreement.append({"gap_from": lo, "gap_to": hi, "n": int(m.sum()),
+                             "rps_model": metrics.rps(Pm4[m], ys4[m]),
+                             "rps_bookmaker": metrics.rps(P_book[top4][m], ys4[m])})
+
     importance = sorted(zip(F.FEATURES, clf.feature_importances_.astype(float)), key=lambda kv: -kv[1])
 
     report = {
@@ -183,6 +192,7 @@ def main():
         "test_goals": goals,
         "test_1x2_top4": results_top4,
         "picks_backtest_top4": picks,
+        "disagreement_top4": disagreement,
         "value_backtest": [value_backtest(Pm, sub, t) for t in (0.0, 0.05, 0.10)],
         "by_league": by_league,
         "reliability": metrics.reliability(P_model, y),
@@ -195,6 +205,7 @@ def main():
     print("Value backtest:", report["value_backtest"])
     print("\nTop-4 leagues:")
     print(pd.DataFrame(results_top4).T.round(4).to_string())
+    print("Model vs market disagreement (top 4):", pd.DataFrame(disagreement).round(4).to_string())
     print("High-confidence picks (top 4):", json.dumps(picks["all_top4"], indent=1))
 
     # ── Refit on everything for deployment, same tree counts ────────────────

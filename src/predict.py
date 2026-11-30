@@ -110,6 +110,9 @@ def _warnings(state: State, home: str, away: str, match_date: pd.Timestamp) -> l
     return out
 
 
+DISAGREE = 0.10  # model vs market gap above which the market has been clearly more accurate (metrics.json)
+
+
 def confidence_label(p_top: float) -> str:
     return "High" if p_top > 0.55 else ("Medium" if p_top > 0.42 else "Low")
 
@@ -170,6 +173,13 @@ def predict(home_team: str, away_team: str, state: State, bundle: dict | None = 
         implied, overround = markets.implied_probs(o)
         out["market"] = {"odds": o, "implied": implied, "overround": overround,
                          "value": markets.value_bets(probs, o)}
+        k = max(F.OUTCOMES, key=lambda k: abs(probs[k] - implied[k]))
+        if abs(probs[k] - implied[k]) > DISAGREE:
+            name = {"home": f"{home_team} to win", "draw": "a draw", "away": f"{away_team} to win"}[k]
+            out["warnings"].append(
+                f"The market rates {name} at {implied[k]:.0%}, FootballIQ at {probs[k]:.0%}. When the two "
+                f"differed by more than {DISAGREE * 100:.0f} points in the backtest, the market was clearly more accurate, "
+                "usually because of team news (injuries, suspensions, rotation) the model cannot see.")
     return out
 
 

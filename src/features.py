@@ -31,7 +31,7 @@ EW_COLS = [f"Ew{c}" for c in EW_STATS]
 # reversed (picked over any-venue and last-two-seasons windows in a walk-forward check, see README)
 H2H_N = 5
 H2H_COLS = ["H2HHereGD", "H2HHereRes", "H2HThereGD", "H2HThereRes"]
-TEAM_COLS = ["Rating", "PPG3", "PPG5", "VenuePPG5", *STATS, *EW_COLS, "LastMatch"]
+TEAM_COLS = ["Rating", "Mkt", "Ah", "PPG3", "PPG5", "VenuePPG5", *STATS, *EW_COLS, "LastMatch"]
 
 FEATURES = [
     "EloDiff", "EloExpHome",
@@ -43,18 +43,19 @@ FEATURES = [
     *[f"{side}{c}" for side in ("Home", "Away") for c in EW_COLS],
     "EwTargetDiff", "EwGoalDiff",
     *H2H_COLS,
+    "MktDiff", "MktExp", "MktGap", "AhSup",
 ]
+RATING_COLS = ["HomeRating", "AwayRating", "MktHome", "MktAway", "AhHome", "AhAway"]
 LABEL_MAP = {"H": 0, "D": 1, "A": 2}
 OUTCOMES = ["home", "draw", "away"]
 
 
 def prepare(df: pd.DataFrame) -> pd.DataFrame:
     """Raw match rows -> played matches in date order, with pre-match Elo attached."""
-    df = df.drop(columns=["HomeRating", "AwayRating"], errors="ignore")  # re-preparing is allowed
+    df = df.drop(columns=RATING_COLS, errors="ignore")  # re-preparing is allowed
     df = df.dropna(subset=["FTHome", "FTAway", "FTResult", "HomeTeam", "AwayTeam"])
     df = df.sort_values("MatchDate", kind="stable").reset_index(drop=True)
-    pre, _ = elo.replay(df)
-    return df.join(pre)
+    return df.join([elo.replay(df)[0], elo.replay_market(df)[0], elo.replay_handicap(df)[0]])
 
 
 def _league_stats(df: pd.DataFrame) -> pd.DataFrame:
@@ -85,6 +86,7 @@ def _to_long(df: pd.DataFrame) -> pd.DataFrame:
             "team": df[f"{side}Team"],
             "is_home": is_home,
             "Rating": df[f"{side}Rating"],
+            "Mkt": df[f"Mkt{side}"], "Ah": df[f"Ah{side}"],
             "GF": gf, "GA": ga,
             "Pts": np.select([gf > ga, gf == ga], [3, 1], 0).astype(float),
             "Shots": df[f"{side}Shots"], "ShotsA": df[f"{other}Shots"],
@@ -104,7 +106,7 @@ def _prior_mean(group, col: str, n: int) -> pd.Series:
 def _team_rows_pre_match(long: pd.DataFrame) -> pd.DataFrame:
     """Per (match, team) state computed from that team's earlier matches only."""
     g = long.groupby("team", sort=False)
-    out = long[["match", "team", "is_home", "Rating"]].copy()
+    out = long[["match", "team", "is_home", "Rating", "Mkt", "Ah"]].copy()
     out["PPG3"] = _prior_mean(g, "Pts", 3)
     out["PPG5"] = _prior_mean(g, "Pts", WINDOW)
     for col in STATS:
@@ -145,6 +147,10 @@ def diff_features(home: pd.DataFrame, away: pd.DataFrame, match_date, league: pd
         X[f"Home{c}"], X[f"Away{c}"] = h[c].to_numpy(), a[c].to_numpy()
     X["EwTargetDiff"] = (h["EwTarget"] - h["EwTargetA"]) - (a["EwTarget"] - a["EwTargetA"])
     X["EwGoalDiff"] = (h["EwGF"] - h["EwGA"]) - (a["EwGF"] - a["EwGA"])
+    X["MktDiff"] = h["Mkt"] - a["Mkt"]
+    X["MktExp"] = elo.expected_home(h["Mkt"], a["Mkt"])
+    X["MktGap"] = X["MktDiff"] - X["EloDiff"]  # how much more the market rates the home side than results do
+    X["AhSup"] = h["Ah"] - a["Ah"]
     return X.astype(float)
 
 
@@ -196,6 +202,8 @@ def team_snapshot(df: pd.DataFrame) -> pd.DataFrame:
     long = _to_long(df)
     long["Division"] = df["Division"].to_numpy()[long["match"].to_numpy()]
     _, ratings = elo.replay(df)
+    _, mkt = elo.replay_market(df)
+    _, ah = elo.replay_handicap(df)
     g = long.groupby("team", sort=False)
 
     def last_n(col, n=WINDOW):
@@ -203,6 +211,8 @@ def team_snapshot(df: pd.DataFrame) -> pd.DataFrame:
 
     snap = pd.DataFrame({
         "Rating": pd.Series(ratings),
+        "Mkt": pd.Series(mkt),
+        "Ah": pd.Series(ah),
         "PPG3": last_n("Pts", 3),
         "PPG5": last_n("Pts"),
         "LastMatch": g["MatchDate"].max(),
@@ -217,6 +227,8 @@ def team_snapshot(df: pd.DataFrame) -> pd.DataFrame:
     venue = long.groupby(["team", "is_home"])["Pts"].apply(lambda s: s.tail(WINDOW).mean()).unstack()
     snap["HomeVenuePPG5"] = venue.get(True)
     snap["AwayVenuePPG5"] = venue.get(False)
+    snap["Mkt"] = snap["Mkt"].fillna(elo.BASE)  # never had odds: training saw the starting rating too
+    snap["Ah"] = snap["Ah"].fillna(0.0)
     snap.index.name = "team"
     return snap
 

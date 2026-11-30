@@ -25,7 +25,8 @@ def toy_matches(n_rounds: int = 30, seed: int = 0) -> pd.DataFrame:
                          "HomeShots": rng.integers(5, 20), "AwayShots": rng.integers(5, 20),
                          "HomeTarget": rng.integers(1, 8), "AwayTarget": rng.integers(1, 8),
                          "HomeCorners": rng.integers(1, 10), "AwayCorners": rng.integers(1, 10),
-                         "OddHome": 2.0, "OddDraw": 3.4, "OddAway": 3.8})
+                         "OddHome": rng.uniform(1.5, 4), "OddDraw": 3.4, "OddAway": rng.uniform(1.8, 6),
+                         "HandiSize": rng.choice([-1.0, -0.5, 0.0, 0.25])})
             day += pd.Timedelta(days=1)
     return pd.DataFrame(rows)
 
@@ -55,6 +56,7 @@ def test_features_ignore_the_match_result():
     i = 60
     flipped.loc[i, ["FTHome", "FTAway"]] = [9.0, 0.0]
     flipped.loc[i, "FTResult"] = "H"
+    flipped.loc[i, ["OddHome", "OddAway", "HandiSize"]] = [1.05, 30.0, -4.0]  # nor its own odds
     after = F.build_training_frame(F.prepare(flipped))
     pd.testing.assert_series_equal(base[F.FEATURES].iloc[i], after[F.FEATURES].iloc[i])
     assert not base[F.FEATURES].iloc[i + 4:].equals(after[F.FEATURES].iloc[i + 4:])  # later matches do see it

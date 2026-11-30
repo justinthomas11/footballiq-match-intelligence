@@ -256,6 +256,17 @@ def bets_tab(state):
                  column_config={c: pct for c in table.columns if "(" in c or c in ("Over 2.5", "BTTS")})
 
 
+def fixture_odds(home, away, match_date) -> dict:
+    """Average market odds for this fixture from football-data's upcoming fixtures, if listed."""
+    fx, _ = get_fixtures(str(date.today()))
+    if fx.empty:
+        return {}
+    m = fx[(fx.HomeTeam == home) & (fx.AwayTeam == away) & (fx.MatchDate.dt.date == pd.Timestamp(match_date).date())]
+    if m.empty:
+        return {}
+    return {k: float(m.iloc[0][f"avg_{k}"]) for k in ("home", "draw", "away") if pd.notna(m.iloc[0].get(f"avg_{k}"))}
+
+
 def predictor_tab(state):
     teams = active_teams(state)
     c1, c2, c3 = st.columns([1, 1, 0.7])
@@ -265,11 +276,15 @@ def predictor_tab(state):
         away = team_picker(teams, "Away", st.session_state.get("h_lg", "E0"), "Chelsea", "a")
     with c3:
         match_date = match_date_picker(home, away)
-    with st.expander("Bookmaker odds (optional): unlocks value analysis"):
+    known = fixture_odds(home, away, match_date)
+    label = ("Bookmaker odds: market average filled in from football-data.co.uk" if len(known) == 3
+             else "Bookmaker odds (optional): unlocks value analysis and the market check")
+    with st.expander(label):
         o1, o2, o3 = st.columns(3)
-        odds = {"home": o1.number_input(f"{home} win", 0.0, 100.0, 0.0, 0.01),
-                "draw": o2.number_input("Draw", 0.0, 100.0, 0.0, 0.01),
-                "away": o3.number_input(f"{away} win", 0.0, 100.0, 0.0, 0.01)}
+        key = f"{home}_{away}_{match_date}"  # new fixture, fresh defaults
+        odds = {"home": o1.number_input(f"{home} win", 0.0, 100.0, known.get("home", 0.0), 0.01, key=f"oh_{key}"),
+                "draw": o2.number_input("Draw", 0.0, 100.0, known.get("draw", 0.0), 0.01, key=f"od_{key}"),
+                "away": o3.number_input(f"{away} win", 0.0, 100.0, known.get("away", 0.0), 0.01, key=f"oa_{key}")}
     use_llm = st.toggle("AI briefing (Claude)", value=llm_analyst.available(), disabled=not llm_analyst.available(),
                         help=None if llm_analyst.available() else "Add ANTHROPIC_API_KEY to .env to enable")
     if home == away:
