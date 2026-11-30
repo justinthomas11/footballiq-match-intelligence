@@ -44,37 +44,50 @@ st.markdown("""
 #MainMenu, footer { visibility: hidden; }
 .block-container { padding-top: 3.2rem; max-width: 1180px; }
 
-/* masthead: the pitch, halfway line and centre circle in chalk */
-.masthead { background: var(--pitch); color: #fff; border-radius: 6px; padding: 26px 28px 24px; margin-bottom: 6px;
-  background-image:
-    radial-gradient(circle at 80% 50%, transparent 58px, rgba(255,255,255,.14) 59px, rgba(255,255,255,.14) 60px, transparent 61px),
-    linear-gradient(90deg, transparent calc(80% - 1px), rgba(255,255,255,.14) calc(80% - 1px), rgba(255,255,255,.14) 80%, transparent 80%); }
-.masthead h1 { font: 700 46px/1 var(--display); margin: 0; padding: 0; color: #fff; letter-spacing: .2px; }
-.masthead p { margin: 8px 0 0; color: rgba(255,255,255,.78); font-size: 16px; max-width: 62ch; }
+/* masthead: wordmark and a referee's card; the pitch is kept for the match itself */
+.masthead { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; padding: 4px 0 14px;
+            border-bottom: 4px solid var(--pitch); margin-bottom: 4px; }
+.masthead h1 { font: 700 52px/1 var(--display); margin: 0; padding: 0; color: var(--pitch); letter-spacing: -.5px;
+               display: flex; align-items: center; gap: 12px; }
+.masthead h1::before { content: ""; width: 20px; height: 28px; background: var(--card); border-radius: 2px;
+                       transform: rotate(-8deg); box-shadow: 1px 2px 0 rgba(0,0,0,.18); }
+.masthead p { margin: 0; color: var(--ink-2); font-size: 16px; max-width: 60ch; }
 
 /* tabs read like the programme's contents */
-.stTabs [data-baseweb="tab"] p { font: 600 19px/1 var(--display); }
-.stTabs [aria-selected="true"] p { color: var(--ink); }
+.stTabs [data-baseweb="tab"] p { font: 600 21px/1 var(--display); }
+.stTabs [aria-selected="true"] p { color: var(--pitch); }
+.stTabs [data-baseweb="tab-highlight"] { background: var(--pitch); height: 3px; }
 
 .label { font: 700 22px/1.2 var(--display); color: var(--ink); margin: 1.4rem 0 .45rem; }
 .sub { font-size: 14px; color: var(--ink-2); }
 .nowrap { white-space: nowrap; }
 .card { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 18px; margin-bottom: 12px; }
-.card.pick { border-left: 6px solid var(--card); }
+.card.pick { border-left: 6px solid var(--card); background: linear-gradient(90deg, #fdf6dc, var(--paper) 40%); }
 .pill { display: inline-block; padding: 2px 10px; border-radius: 3px; font-size: 14px; font-weight: 500;
         background: var(--surface); color: var(--ink); }
 
-/* scoreboard: the forecast in the largest type on the page */
-.board { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; margin: 10px 0 8px; }
-.board .team { font: 600 20px/1.1 var(--display); color: var(--ink-2); display: flex; align-items: center; gap: 8px; }
-.board .pct { font: 700 64px/1 var(--display); color: var(--ink); }
-.board .mid { text-align: center; } .board .mid .team { justify-content: center; }
-.board .right { text-align: right; } .board .right .team { justify-content: flex-end; }
-.sw { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
-.tug { display: flex; height: 12px; gap: 2px; border-radius: 2px; overflow: hidden; margin-bottom: 6px; }
+/* the match: the forecast on a mown pitch, in the largest type on the page */
+.match { position: relative; overflow: hidden; color: #fff; border-radius: 8px; padding: 22px 30px 20px; margin: 12px 0 6px;
+  background: repeating-linear-gradient(90deg, #0f3d2e 0 9.09%, #154b37 9.09% 18.18%); }
+.chalk i { position: absolute; border: 2px solid rgba(255,255,255,.16); pointer-events: none; }
+.chalk .half { left: 50%; top: -2px; bottom: -2px; width: 0; border-width: 0 0 0 2px; }
+.chalk .circle { left: 50%; top: 50%; width: 150px; height: 150px; margin: -75px 0 0 -75px; border-radius: 50%; }
+.chalk .box { top: 22%; bottom: 22%; width: 11%; }
+.chalk .l { left: -2px; border-left: 0; } .chalk .r { right: -2px; border-right: 0; }
+.match > div:not(.chalk) { position: relative; }
+.match .meta { font-size: 15px; color: rgba(255,255,255,.75); text-align: center; }
+.match .teams { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 18px; margin: 4px 0 16px; }
+.match .t { font: 700 clamp(34px, 5.2vw, 60px)/1 var(--display); letter-spacing: -.5px; }
+.match .t.away { text-align: right; } .match .vs { font: 600 22px/1 var(--display); color: rgba(255,255,255,.6); }
+.match .nums { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: end; }
+.match .nums > div:nth-child(2) { text-align: center; } .match .nums > div:nth-child(3) { text-align: right; }
+.match .k { font-size: 14px; color: rgba(255,255,255,.78); display: inline-flex; align-items: center; gap: 7px; }
+.match .pct { font: 700 clamp(44px, 6vw, 76px)/1 var(--display); }
+.sw { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+.tug { display: flex; height: 12px; gap: 3px; border-radius: 2px; overflow: hidden; margin: 10px 0 12px; }
 .tug span { display: block; }
-.verdict { font-size: 15px; color: var(--ink-2); margin: 6px 0 4px; }
-.verdict b { color: var(--ink); }
+.verdict { font-size: 15px; color: rgba(255,255,255,.85); }
+.verdict b { color: #fff; }
 
 /* figures strip: ruled columns instead of a row of cards */
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); border-top: 1px solid var(--rule);
@@ -91,7 +104,7 @@ st.markdown("""
 .badge { display: inline-block; width: 24px; height: 24px; border-radius: 3px; text-align: center;
          font: 700 14px/24px var(--display); margin-left: 3px; }
 .W { background: var(--win); color: #fff; } .D { background: #dfe4e1; color: var(--ink); } .L { background: var(--loss); color: #fff; }
-@media (max-width: 640px) { .board .pct { font-size: 44px; } .masthead h1 { font-size: 38px; } }
+@media (max-width: 640px) { .masthead h1 { font-size: 40px; } .match { padding: 18px 16px; } .chalk .box { display: none; } }
 </style>""", unsafe_allow_html=True)
 
 
@@ -132,16 +145,22 @@ def base_layout(fig: go.Figure, height: int, **kw) -> go.Figure:
     return fig
 
 
-def scoreboard(p: dict, home: str, away: str) -> str:
-    """The 1X2 forecast as a scoreboard, with a home | draw | away bar under it."""
-    def side(cls, colour, name, v):
-        return (f"<div class='{cls}'><div class='team'><span class='sw' style='background:{colour}'></span>"
-                f"{escape(name)}</div><div class='pct'>{v:.0%}</div></div>")
-    bar = "".join(f"<span style='flex:{p[k]:.4f};background:{c}'></span>"
-                  for k, c in (("home", HOME), ("draw", DRAW), ("away", AWAY)))
+# brighter steps of the home/away/draw hues for the dark pitch panel
+ON_PITCH = {"home": "#6fb0ff", "draw": "#c4ccc8", "away": "#ff9a5c"}
+
+
+def scoreboard(p: dict, home: str, away: str, meta: str, verdict: str) -> str:
+    """The fixture on a mown pitch: teams, 1X2 chances and a home | draw | away bar."""
+    nums = "".join(f"<div><div class='k'><span class='sw' style='background:{ON_PITCH[k]}'></span>{escape(n)}</div>"
+                   f"<div class='pct'>{p[k]:.0%}</div></div>"
+                   for k, n in (("home", f"{home} win"), ("draw", "Draw"), ("away", f"{away} win")))
+    bar = "".join(f"<span style='flex:{p[k]:.4f};background:{ON_PITCH[k]}'></span>" for k in ("home", "draw", "away"))
     label = f"{home} {p['home']:.0%}, draw {p['draw']:.0%}, {away} {p['away']:.0%}"
-    return (f"<div class='board'>{side('', HOME, home, p['home'])}{side('mid', DRAW, 'Draw', p['draw'])}"
-            f"{side('right', AWAY, away, p['away'])}</div><div class='tug' role='img' aria-label='{escape(label)}'>{bar}</div>")
+    return (f"<div class='match'><div class='chalk'><i class='half'></i><i class='circle'></i><i class='box l'></i>"
+            f"<i class='box r'></i></div><div class='meta'>{escape(meta)}</div>"
+            f"<div class='teams'><div class='t'>{escape(home)}</div><div class='vs'>v</div><div class='t away'>{escape(away)}</div></div>"
+            f"<div class='nums'>{nums}</div><div class='tug' role='img' aria-label='{escape(label)}'>{bar}</div>"
+            f"<div class='verdict'>{verdict}</div></div>")
 
 
 def score_heatmap(M: list, home: str, away: str) -> go.Figure:
@@ -339,9 +358,11 @@ def predictor_tab(state):
         st.warning(w, icon="⚠️")
 
     p, xg, gm = r["probabilities"], r["expected_goals"], r["goal_markets"]
-    st.markdown(scoreboard(p, home, away), unsafe_allow_html=True)
-    st.markdown(f"<div class='verdict'>Most likely: <b>{r['predicted_outcome'].lower()}</b>, "
-                f"{r['confidence'].lower()} confidence. Results through {r['data_through']}.</div>", unsafe_allow_html=True)
+    fx = r["fixture"]
+    meta = f"{league_name(fx['home_league'])}, {pd.Timestamp(fx['match_date']):%A %d %B %Y}"
+    verdict = (f"Most likely: <b>{r['predicted_outcome'].lower()}</b>, {r['confidence'].lower()} confidence. "
+               f"Based on results through {r['data_through']}.")
+    st.markdown(scoreboard(p, home, away, meta, verdict), unsafe_allow_html=True)
     fo = r["fair_odds"]
     st.markdown(strip([
         ("Expected goals", f"{xg['home']:.1f} – {xg['away']:.1f}", f"{escape(home)} v {escape(away)}"),
@@ -544,7 +565,7 @@ def health_tab(state, info):
 
 def main():
     st.markdown("<div class='masthead'><h1>FootballIQ</h1><p>Match forecasts for the Premier League, Serie A, "
-                "La Liga and Ligue 1, plus 34 more leagues, rebuilt from every result as it comes in.</p></div>",
+                "La Liga and Ligue 1, plus 34 more leagues, rebuilt from every result.</p></div>",
                 unsafe_allow_html=True)
     try:
         load_bundle()
