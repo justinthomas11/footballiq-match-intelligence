@@ -264,8 +264,9 @@ def bets_tab(state):
     if err:
         st.warning(f"Could not load fixtures from football-data.co.uk: {err}")
         return
-    chosen = st.multiselect("Leagues", leagues.order(fixtures.Division.unique()), default=list(TOP4),
-                            format_func=league_name)
+    options = leagues.order(fixtures.Division.unique())
+    chosen = st.multiselect("Leagues", options, default=[lg for lg in TOP4 if lg in options],
+                            format_func=league_name)  # a top-4 league can be missing between rounds
     b = bets.board(fixtures, state, leagues=chosen)
     if b.empty:
         st.info("No upcoming fixtures with odds for these leagues yet. football-data.co.uk posts the next "
