@@ -1,6 +1,6 @@
 {
-  "ran_at": "2026-12-16T05:56:06+00:00",
-  "latest_result": "2026-12-14",
-  "model_trained_through": "2026-12-14",
-  "retrained": false
+  "ran_at": "2026-12-17T00:05:30+00:00",
+  "latest_result": "2026-12-16",
+  "model_trained_through": "2026-12-16",
+  "retrained": true
 }
